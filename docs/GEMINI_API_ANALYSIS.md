@@ -274,6 +274,118 @@ for (let script of scripts) {
 
 ---
 
+## File Upload
+
+Gemini uses Google's **resumable upload protocol** to handle image and document uploads. This is a two-step process:
+
+### Upload Flow
+
+#### Step 1: Initialize Upload
+
+```
+POST https://push.clients6.google.com/upload/
+```
+
+**Request Headers:**
+```
+Content-Type: application/x-www-form-urlencoded;charset=UTF-8
+Origin: https://gemini.google.com
+push-id: feeds/<session_id>
+x-goog-upload-command: start
+x-goog-upload-header-content-length: <file_size_bytes>
+x-goog-upload-protocol: resumable
+x-tenant-id: bard-storage
+```
+
+**Request Body:**
+```
+File name: <original_filename>
+```
+
+**Response:**
+- Empty response body
+- Sets up the upload session
+- Returns `upload_id` in subsequent request
+
+#### Step 2: Upload File Data
+
+```
+POST https://push.clients6.google.com/upload/?upload_id=<upload_id>&upload_protocol=resumable
+```
+
+**Request Body:**
+- Raw file binary data (PNG, JPG, PDF, etc.)
+
+**Response:**
+Returns a storage path in the format:
+```
+/contrib_service/ttl_1d/<hash><timestamp>_<token>
+```
+
+**Path Components:**
+- `contrib_service` - Gemini's user content storage
+- `ttl_1d` - Time To Live: 1 day (temporary storage)
+- `<hash>` - Content/session identifier
+- `<timestamp>` - Unix timestamp
+- `<token>` - Unique authentication token
+
+**Example:**
+```
+/contrib_service/ttl_1d/ybosrxxems5dleehk6apcip5uylfii1768592492_AfrohUVT6p58aIzlZA3ZDA4GtgbxTcU1jWjaBEiXitb4nhq9cHDsxEVvuSIW
+```
+
+### Referencing Files in Messages
+
+Once uploaded, the file is referenced in the message `f.req` payload:
+
+```json
+[
+  "What is in this image?",
+  0,
+  null,
+  [
+    [
+      [
+        "/contrib_service/ttl_1d/<file_path>",
+        1,
+        null,
+        "image/png"
+      ],
+      "original_filename.png",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      [0]
+    ]
+  ],
+  null,
+  null,
+  0
+]
+```
+
+**File Reference Structure:**
+| Index | Field | Description |
+|-------|-------|-------------|
+| `[3][0][0][0]` | File path | Storage path from upload response |
+| `[3][0][0][1]` | Index | Always `1` for single file |
+| `[3][0][0][3]` | MIME type | e.g., `image/png`, `image/jpeg`, `application/pdf` |
+| `[3][0][1]` | Filename | Original filename for display |
+
+### Key Implementation Notes
+
+1. **Two-step process**: Initialize first, then upload file data
+2. **Temporary storage**: Files are stored for 1 day (`ttl_1d`)
+3. **Different domain**: Upload uses `push.clients6.google.com`, not `gemini.google.com`
+4. **Session correlation**: `push-id` header links upload to Gemini session
+5. **Standard cookies**: Same Google session cookies required as for chat requests
+6. **Multiple files**: To upload multiple files, repeat the process and add multiple file references to the message payload
+
+---
+
 ## Still Needed
 
 ### To Complete Implementation
@@ -283,7 +395,7 @@ for (let script of scripts) {
 3. [x] **New conversation creation** - Simply omit conversation ID from request; server generates new IDs
 4. [x] **Session token extraction** - Extracts `at=` CSRF token via `SNlM0e` key
 5. [x] **Build version extraction** - Extracts `bl=` from page scripts or Network tab
-6. [ ] **File upload endpoint** - For image/document inputs
+6. [x] **File upload endpoint** - Uses resumable upload protocol to `push.clients6.google.com`
 7. [ ] **Model selection** - How to switch between Gemini models (if applicable)
 
 ### Optional Enhancements
