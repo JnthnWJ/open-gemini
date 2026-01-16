@@ -75,9 +75,10 @@ x-goog-ext-73010989-jspb: [0]
 ## Response Format
 
 ### Structure
-Responses use a custom streaming format:
+Responses use a custom streaming format beginning with an XSSI prefix:
 
 ```
+)]}'\n
 <length>\n
 [[JSON array content]]
 <length>\n
@@ -85,10 +86,11 @@ Responses use a custom streaming format:
 ...
 ```
 
-Each chunk is prefixed with its byte length, followed by a newline, then the JSON content.
+1. **XSSI Prefix**: The stream always starts with `)]}'` followed by a new line. Standard JSON parsers will fail unless this is stripped.
+2. **Chunk Format**: Each subsequent chunk is indented with its byte length, followed by a newline, then the JSON content.
 
 ### JSON Wrapper
-All response data is wrapped in:
+All response data is wrapped in a standard array structure:
 ```json
 [["wrb.fr", null, "<escaped JSON string>"]]
 ```
@@ -103,13 +105,31 @@ The inner escaped JSON string contains the actual response data.
 | `[0][1][1]` | Response ID (e.g., `r_a5f8db449d8d5a78`) |
 | `[0][4][0][0]` | Response candidate ID |
 | `[wrb.fr][2]` | Raw JSON string containing the response block |
-| `inner[0][0][0][0][2]` | Direct path to response text (e.g., `"It's 4."`) |
+| `inner[0][0][0][z][2]` | Response text is often buried deep in the structure. |
 
-### User Context & Personalization
-The response includes detailed user metadata:
-- **Custom Instructions (Gems)**: Located in an array of arrays, each containing a UUID and the specific instruction text (e.g., `"In a nutshell, be like a... colleague..."`).
+### User Context & Personalization (Gems)
+The response includes detailed user metadata and "Gems" (custom instructions). These are found in a specific array structure:
+
+```json
+[
+  [
+    "UUID",
+    "Instruction Text",
+    [Timestamp1, Timestamp2],
+    null,
+    [Timestamp3, Timestamp4],
+    ...
+  ],
+  ...
+]
+```
+
+**Example Gem Data:**
+> "In a nutshell, be like a sharp, friendly, and efficient colleague with a good, natural sense of humor..."
+
+**Other Context:**
 - **Location**: JSON string containing city/state/country (e.g., `["Grass Valley, CA, USA", ...]`).
-- **UI Actions**: Array of available buttons like `"Longer"`, `"Shorter"`, `"Try again"`.
+- **UI Actions**: Array of available buttons like `1004` (Longer), `1005` (Shorter), `1001` (Try again).
 
 ---
 
