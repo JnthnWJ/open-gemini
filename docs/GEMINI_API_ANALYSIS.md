@@ -91,6 +91,51 @@ POST /_/BardChatUi/data/batchexecute?rpcids=MaZiqc
   2. `[1]` - Conversation Title
   3. `[5]` - Timestamp array `[seconds, nanoseconds]`
 
+### New Conversation Creation
+
+Creating a new conversation uses the **same endpoint** as continuing a conversation, but with key differences in the request payload.
+
+**Endpoint:** Same as message generation
+```
+POST /_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate
+```
+
+**Key Difference:** 
+- **No conversation ID is sent in the request**
+- The server generates both a new conversation ID and response ID
+- Gemini auto-generates a conversation title based on the first message
+
+**Request Structure:**
+The `f.req` payload for a new conversation omits any conversation reference:
+```json
+[null, "[[\"<message>\", 0, null, null, null, null, 0], [\"<language>\"], [...session_data...]]"]
+```
+
+**Response Flow:**
+
+1. **First Chunk** - Response ID Generation:
+```json
+[["wrb.fr", null, "[null,[null,\"r_083a2ae4e83782de\"]]"]]
+```
+The server assigns a new **response ID** (format: `r_<16_hex_chars>`)
+
+2. **Second Chunk** - Conversation ID Generation:
+```json
+[["wrb.fr", null, "[null,[\"c_eb1af6b9f22ead64\",\"r_083a2ae4e83782de\"]]"]]
+```
+The server assigns a new **conversation ID** (format: `c_<16_hex_chars>`)
+
+3. **Later Chunk** - Auto-Generated Title:
+```json
+[null, [...], null, null, null, null, null, null, null, null, ["Auto Generated Title"]]
+```
+Gemini creates a title based on the conversation content
+
+**Implementation Notes:**
+- Store the conversation ID from the response for subsequent messages
+- The title can be extracted from the response but is optional for API usage
+- Continuing a conversation requires including the conversation ID in the session token field
+
 ---
 
 ## Response Format
@@ -235,7 +280,7 @@ for (let script of scripts) {
 
 1. [x] **Response text extraction** - Completed via network analysis
 2. [x] **Conversation history endpoint** - Identified as RPC `MaZiqc`
-3. [ ] **New conversation creation** - How to start a fresh conversation
+3. [x] **New conversation creation** - Simply omit conversation ID from request; server generates new IDs
 4. [x] **Session token extraction** - Extracts `at=` CSRF token via `SNlM0e` key
 5. [x] **Build version extraction** - Extracts `bl=` from page scripts or Network tab
 6. [ ] **File upload endpoint** - For image/document inputs
