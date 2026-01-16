@@ -171,6 +171,64 @@ Key elements:
 
 ---
 
+## Token Extraction
+
+### CSRF Token (`at=` parameter)
+
+The CSRF token is embedded in the page JavaScript and must be extracted on each session. It follows the format: `<identifier>:<timestamp>`.
+
+**Example:** `APwZiaqfFnSvU3oMFLcIM04ROPhW:1768591567337`
+
+**Extraction Method (JavaScript):**
+```javascript
+let atToken = null;
+const scripts = document.querySelectorAll('script');
+for (let script of scripts) {
+  const match = script.textContent.match(/"SNlM0e":"([^"]+)"/);
+  if (match) {
+    atToken = match[1];
+    break;
+  }
+}
+```
+
+**Key Details:**
+- The token is stored under the key `SNlM0e` in page script data
+- Format: `<hash>:<unix_timestamp_ms>`
+- Must be extracted **after** login (not present on landing page)
+- Required in the `at=` query parameter of POST requests
+
+### Build Version (`bl=` parameter)
+
+The build version identifies the current Gemini web server version and is required in all API requests.
+
+**Example:** `boq_assistant-bard-web-server_20260114.01_p1`
+
+**Extraction Method (JavaScript):**
+```javascript
+let buildVersion = null;
+const scripts = document.querySelectorAll('script');
+for (let script of scripts) {
+  const match = script.textContent.match(/boq_assistant-bard-web-server_[\d._a-z]+/i);
+  if (match) {
+    buildVersion = match[0];
+    break;
+  }
+}
+```
+
+**Alternative: From Network Requests**
+- Send any message and inspect the `StreamGenerate` request URL
+- The `bl=` parameter contains the current build version
+- Format: `boq_assistant-bard-web-server_YYYYMMDD.XX_pY`
+
+**Key Details:**
+- Changes periodically with Gemini deployments
+- Should be extracted dynamically on app initialization
+- Required in the `bl=` query parameter of all requests
+
+---
+
 ## Still Needed
 
 ### To Complete Implementation
@@ -178,8 +236,8 @@ Key elements:
 1. [x] **Response text extraction** - Completed via network analysis
 2. [x] **Conversation history endpoint** - Identified as RPC `MaZiqc`
 3. [ ] **New conversation creation** - How to start a fresh conversation
-4. [ ] **Session token extraction** - How to get the initial `at=` CSRF token from the page
-5. [ ] **Build version extraction** - How to get the current `bl=` parameter
+4. [x] **Session token extraction** - Extracts `at=` CSRF token via `SNlM0e` key
+5. [x] **Build version extraction** - Extracts `bl=` from page scripts or Network tab
 6. [ ] **File upload endpoint** - For image/document inputs
 7. [ ] **Model selection** - How to switch between Gemini models (if applicable)
 
