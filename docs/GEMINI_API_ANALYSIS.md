@@ -102,14 +102,14 @@ The inner escaped JSON string contains the actual response data.
 | `[0][1][0]` | Conversation ID (e.g., `c_e1599224614d6603`) |
 | `[0][1][1]` | Response ID (e.g., `r_a5f8db449d8d5a78`) |
 | `[0][4][0][0]` | Response candidate ID |
-| `[0][4][0][1]` | Response text array |
+| `[wrb.fr][2]` | Raw JSON string containing the response block |
+| `inner[0][0][0][0][2]` | Direct path to response text (e.g., `"It's 4."`) |
 
-### User Context
-The response includes user personalization data:
-- Location (e.g., `"Grass Valley, CA, USA"`)
-- Language preference
-- Country code
-- Custom instructions ("Gems" system prompts)
+### User Context & Personalization
+The response includes detailed user metadata:
+- **Custom Instructions (Gems)**: Located in an array of arrays, each containing a UUID and the specific instruction text (e.g., `"In a nutshell, be like a... colleague..."`).
+- **Location**: JSON string containing city/state/country (e.g., `["Grass Valley, CA, USA", ...]`).
+- **UI Actions**: Array of available buttons like `"Longer"`, `"Shorter"`, `"Try again"`.
 
 ---
 
@@ -134,7 +134,7 @@ Key elements:
 
 ### To Complete Implementation
 
-1. [ ] **Response text extraction** - Need to capture where the actual AI response text appears in the stream
+1. [x] **Response text extraction** - Completed via network analysis
 2. [ ] **Conversation history endpoint** - For loading/managing past conversations
 3. [ ] **New conversation creation** - How to start a fresh conversation
 4. [ ] **Session token extraction** - How to get the initial `at=` CSRF token from the page
