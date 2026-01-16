@@ -386,6 +386,76 @@ Once uploaded, the file is referenced in the message `f.req` payload:
 
 ---
 
+## Model Selection
+
+Gemini allows users to switch between different models (Fast/Thinking/Pro modes). This is handled through a user preference RPC that stores the selected mode.
+
+### Endpoint
+
+```
+POST /_/BardChatUi/data/batchexecute?rpcids=L5adhe
+```
+
+**Query Parameters:**
+| Parameter | Description |
+|-----------|-------------|
+| `rpcids` | Fixed value: `L5adhe` |
+| `bl` | Build/version identifier (same as other endpoints) |
+| `f.sid` | Frontend session ID |
+| `_reqid` | Request ID (incrementing integer) |
+| `rt` | Response type (`c` for chunked) |
+
+### Available Models (as of January 2026)
+
+| Display Name | Model | Mode ID |
+|--------------|-------|---------|
+| **Fast** | Gemini 3.0 Flash | `56fdd199312815e2` |
+| **Thinking** | Gemini 3.0 Flash with Deep Thinking | `e051ce1aa80aa576` |
+| **Pro** | Gemini 3 Pro with Deep Thinking | `e6fa609c3fa255c0` |
+
+### Request Structure
+
+The `f.req` parameter contains a deeply nested array structure with 99 `null` padding values, followed by the mode ID and setting name:
+
+```json
+[[["L5adhe","[[null,null,null,...(99 nulls total)...,\"<mode_id>\"],[[\"last_selected_mode_id_on_web\"]]]",null,"generic"]]]
+```
+
+**Example (switching to Thinking mode):**
+```
+f.req=[[["L5adhe","[[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,\"e051ce1aa80aa576\"],[[\"last_selected_mode_id_on_web\"]]]",null,"generic"]]]
+```
+
+### Response Format
+
+Simple success response:
+```json
+[[\"wrb.fr\",\"L5adhe\",\"[1]\",null,null,null,\"generic\"]]
+```
+
+The `[1]` indicates successful update of the preference.
+
+### Implementation Notes
+
+1. **Preference persistence**: The mode selection is saved server-side and persists across sessions
+2. **UI-only change**: Switching modes does NOT start a new conversation
+3. **No immediate effect**: The selected model takes effect on the **next** message sent
+4. **Client storage**: The UI likely caches this preference locally as well
+5. **Badge management**: Additional RPC calls may track which "new model" badges have been dismissed
+
+### How to Switch Models
+
+**Client Implementation:**
+1. Send the RPC request to `batchexecute?rpcids=L5adhe`
+2. Include the desired mode ID in the payload at position 99
+3. Wait for success response (`[1]`)
+4. Update local UI to reflect the selected model
+5. Subsequent chat messages will use the newly selected model
+
+**No authentication changes needed** - uses the same cookie-based auth as all other endpoints.
+
+---
+
 ## Still Needed
 
 ### To Complete Implementation
@@ -396,7 +466,7 @@ Once uploaded, the file is referenced in the message `f.req` payload:
 4. [x] **Session token extraction** - Extracts `at=` CSRF token via `SNlM0e` key
 5. [x] **Build version extraction** - Extracts `bl=` from page scripts or Network tab
 6. [x] **File upload endpoint** - Uses resumable upload protocol to `push.clients6.google.com`
-7. [ ] **Model selection** - How to switch between Gemini models (if applicable)
+7. [x] **Model selection** - RPC `L5adhe` with mode IDs for Fast/Thinking/Pro models
 
 ### Optional Enhancements
 
