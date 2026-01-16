@@ -70,6 +70,27 @@ x-goog-ext-73010989-jspb: [0]
 - The message text is embedded within the nested structure
 - Includes conversation context, language settings, and session tokens
 
+### Conversation History
+
+```
+POST /_/BardChatUi/data/batchexecute?rpcids=MaZiqc
+```
+
+**Query Parameters:**
+| Parameter | Description |
+|-----------|-------------|
+| `rpcids` | Request ID for the specific RPC (`MaZiqc` for history) |
+| `bl` | Build/version identifier |
+| `f.sid` | Frontend session ID |
+| `_reqid` | Request ID |
+
+**Response Structure:**
+- Returns a list of conversation objects within a `wrb.fr` wrapper.
+- Each item contains:
+  1. `[0]` - Conversation ID (`c_...`)
+  2. `[1]` - Conversation Title
+  3. `[5]` - Timestamp array `[seconds, nanoseconds]`
+
 ---
 
 ## Response Format
@@ -155,7 +176,7 @@ Key elements:
 ### To Complete Implementation
 
 1. [x] **Response text extraction** - Completed via network analysis
-2. [ ] **Conversation history endpoint** - For loading/managing past conversations
+2. [x] **Conversation history endpoint** - Identified as RPC `MaZiqc`
 3. [ ] **New conversation creation** - How to start a fresh conversation
 4. [ ] **Session token extraction** - How to get the initial `at=` CSRF token from the page
 5. [ ] **Build version extraction** - How to get the current `bl=` parameter
