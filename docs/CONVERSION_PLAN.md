@@ -7,7 +7,7 @@
 - [x] Document API endpoints, headers, payload structures
 - [x] Refactor authentication for Google login
 - [x] Update `src/api/client.ts` with Gemini endpoints
-- [ ] Update `src/streaming/parser.ts` for Gemini SSE format
+- [x] Update `src/streaming/parser.ts` for Gemini SSE format
 - [x] Update `src/main.ts` IPC handlers
 - [ ] Rebrand UI (package.json, HTML, icons)
 - [ ] Test login, messaging, streaming, and history

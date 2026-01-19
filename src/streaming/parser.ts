@@ -1,374 +1,402 @@
-import type { ContentBlock, Citation, Step } from '../types';
+import type { ContentBlock, Step, GeminiParsedChunk } from '../types';
 
 // Event callbacks for stream processing
 export interface StreamCallbacks {
-  onMessageStart?: (uuid: string) => void;
-  onTextDelta?: (text: string, fullText: string, blockIndex: number) => void;
-  onThinkingStart?: (blockIndex: number) => void;
-  onThinkingDelta?: (thinking: string, blockIndex: number) => void;
-  onThinkingStop?: (thinkingText: string, summaries: Array<{ summary: string } | string>, blockIndex: number) => void;
-  onToolStart?: (toolName: string, message: string, blockIndex: number) => void;
-  onToolStop?: (toolName: string, input: string, blockIndex: number) => void;
-  onToolResult?: (toolName: string, result: unknown, isError: boolean, blockIndex: number) => void;
-  onCitation?: (citation: Citation, blockIndex: number) => void;
-  onToolApproval?: (toolName: string, approvalKey: string, input: unknown) => void;
-  onCompaction?: (status: string, message?: string) => void;
-  onComplete?: (fullText: string, steps: Step[], messageUuid: string) => void;
+  onMessageStart?: (conversationId: string, responseId: string) => void;
+  onTextDelta?: (text: string, fullText: string) => void;
+  onThinkingDelta?: (thinking: string) => void;
+  onConversationId?: (conversationId: string) => void;
+  onResponseId?: (responseId: string) => void;
+  onTitle?: (title: string) => void;
+  onComplete?: (fullText: string, conversationId: string, responseId: string) => void;
 }
 
-// Stream parser state
+// Stream parser state for Gemini responses
 export interface StreamState {
   fullResponse: string;
-  lastMessageUuid: string;
+  conversationId: string;
+  responseId: string;
+  title: string;
+  buffer: string;
+  xssiStripped: boolean;
   contentBlocks: Map<number, ContentBlock>;
-  pendingCitations: Map<string, Citation>;
 }
 
 // Create initial state for a new stream
 export function createStreamState(): StreamState {
   return {
     fullResponse: '',
-    lastMessageUuid: '',
-    contentBlocks: new Map(),
-    pendingCitations: new Map()
+    conversationId: '',
+    responseId: '',
+    title: '',
+    buffer: '',
+    xssiStripped: false,
+    contentBlocks: new Map()
   };
 }
 
-// Parse display_content from tool_result
-function parseDisplayContent(displayContent: unknown): unknown {
-  if (!displayContent) return null;
-
-  const dc = displayContent as Record<string, unknown>;
-
-  if (dc.type === 'rich_link' && dc.link) {
-    return { type: 'rich_link', link: dc.link };
-  } else if (dc.type === 'rich_content' && dc.content) {
-    return { type: 'rich_content', content: dc.content };
-  } else if (dc.type === 'json_block' && dc.json_block) {
-    try {
-      const parsed = JSON.parse(dc.json_block as string);
-      return { type: 'json_block', ...parsed };
-    } catch {
-      return { type: 'json_block', code: dc.json_block };
-    }
-  } else if (dc.type === 'text') {
-    return { type: 'text', text: dc.text };
-  } else if (dc.json_block) {
-    try {
-      return { type: 'json_block', ...JSON.parse(dc.json_block as string) };
-    } catch {
-      return { type: 'json_block', code: dc.json_block };
-    }
-  } else if (dc.rich_content) {
-    return { type: 'rich_content', content: dc.rich_content };
-  } else if (dc.link) {
-    return { type: 'rich_link', link: dc.link };
-  } else if (dc.text) {
-    return { type: 'text', text: dc.text };
-  } else if (Array.isArray(displayContent)) {
-    return displayContent;
-  }
-
-  return null;
-}
-
 // Build steps array from content blocks for timeline display
+// Simplified for Gemini since it doesn't have the same block structure as Claude
 export function buildSteps(contentBlocks: Map<number, ContentBlock>): Step[] {
   const steps: Step[] = [];
-  let pendingToolUse: Step | null = null;
 
   const sortedBlocks = Array.from(contentBlocks.entries())
     .sort((a, b) => a[0] - b[0]);
 
   for (const [idx, block] of sortedBlocks) {
-    if (block.type === 'thinking' && (block.thinking || block.thinkingText || block.summaries?.length)) {
-      const firstSummary = block.summaries?.[0];
-      const summaryText = typeof firstSummary === 'object' ? firstSummary?.summary : firstSummary;
+    if (block.type === 'thinking' && (block.thinking || block.thinkingText)) {
       steps.push({
         type: 'thinking',
         index: idx,
         thinkingText: block.thinking || block.thinkingText,
-        thinkingSummary: summaryText || block.thinkingSummary,
-        summaries: block.summaries,
-        cut_off: block.cut_off,
-        start_timestamp: block.start_timestamp,
-        stop_timestamp: block.stop_timestamp
+        thinkingSummary: block.thinkingSummary
       });
-    } else if (block.type === 'tool_use' && (block.name || block.toolName)) {
-      pendingToolUse = {
-        type: 'tool',
-        index: idx,
-        toolName: block.name || block.toolName,
-        toolInput: block.buffered_input || block.partial_json || block.toolInput,
-        toolMessage: block.toolMessage
-      };
-    } else if (block.type === 'tool_result' && pendingToolUse) {
-      pendingToolUse.toolResult = block.toolResult || block.content;
-      pendingToolUse.isError = block.is_error || block.isError;
-      steps.push(pendingToolUse);
-      pendingToolUse = null;
     } else if (block.type === 'text' && block.text) {
       steps.push({
         type: 'text',
         index: idx,
-        text: block.text,
-        citations: block.citations,
-        flags: block.flags
+        text: block.text
       });
     }
-  }
-
-  if (pendingToolUse) {
-    steps.push(pendingToolUse);
   }
 
   return steps;
 }
 
-// Process a single SSE chunk
-export function processSSEChunk(
+/**
+ * Parse Gemini's streaming response format.
+ * 
+ * Format:
+ * 1. XSSI prefix: )]}'
+ * 2. Length-prefixed chunks: <length>\n[[JSON array content]]
+ * 3. Data wrapped in: [["wrb.fr", null, "<escaped JSON>"]]
+ */
+export function parseGeminiStream(
+  rawData: string,
+  state: StreamState,
+  callbacks: StreamCallbacks
+): GeminiParsedChunk[] {
+  const results: GeminiParsedChunk[] = [];
+
+  // Add new data to buffer
+  state.buffer += rawData;
+
+  // Strip XSSI prefix if present and not already stripped
+  if (!state.xssiStripped && state.buffer.startsWith(")]}'")) {
+    const newlineIndex = state.buffer.indexOf('\n');
+    if (newlineIndex !== -1) {
+      state.buffer = state.buffer.substring(newlineIndex + 1);
+      state.xssiStripped = true;
+    }
+  }
+
+  // Process complete chunks from buffer
+  // Format: <length>\n<json_content>
+  while (state.buffer.length > 0) {
+    const newlineIndex = state.buffer.indexOf('\n');
+    if (newlineIndex === -1) break;
+
+    const lengthStr = state.buffer.substring(0, newlineIndex).trim();
+
+    // Check if this is a length indicator (just digits)
+    if (!/^\d+$/.test(lengthStr)) {
+      // Not a length indicator, try to parse as JSON directly
+      const jsonResult = tryParseJsonLine(state.buffer.substring(0, newlineIndex), state, callbacks);
+      if (jsonResult) results.push(...jsonResult);
+      state.buffer = state.buffer.substring(newlineIndex + 1);
+      continue;
+    }
+
+    const chunkLength = parseInt(lengthStr, 10);
+    const dataStart = newlineIndex + 1;
+
+    // Check if we have enough data for this chunk
+    if (state.buffer.length < dataStart + chunkLength) {
+      break; // Wait for more data
+    }
+
+    const chunkData = state.buffer.substring(dataStart, dataStart + chunkLength);
+    state.buffer = state.buffer.substring(dataStart + chunkLength);
+
+    // Parse the chunk
+    const parsed = parseGeminiChunkData(chunkData, state, callbacks);
+    if (parsed.length > 0) {
+      results.push(...parsed);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Try to parse a line as JSON directly
+ */
+function tryParseJsonLine(
+  line: string,
+  state: StreamState,
+  callbacks: StreamCallbacks
+): GeminiParsedChunk[] | null {
+  if (!line.trim().startsWith('[')) return null;
+
+  try {
+    return parseWrbFrArray(JSON.parse(line), state, callbacks);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parse a single chunk of Gemini response data
+ */
+function parseGeminiChunkData(
+  chunkData: string,
+  state: StreamState,
+  callbacks: StreamCallbacks
+): GeminiParsedChunk[] {
+  const results: GeminiParsedChunk[] = [];
+
+  try {
+    const parsed = JSON.parse(chunkData);
+    return parseWrbFrArray(parsed, state, callbacks);
+  } catch {
+    // JSON parse failed - might be incomplete or invalid
+    return results;
+  }
+}
+
+/**
+ * Parse the wrb.fr wrapped array structure
+ */
+function parseWrbFrArray(
+  parsed: unknown,
+  state: StreamState,
+  callbacks: StreamCallbacks
+): GeminiParsedChunk[] {
+  const results: GeminiParsedChunk[] = [];
+
+  if (!Array.isArray(parsed)) return results;
+
+  for (const wrapper of parsed) {
+    // Each wrapper is ["wrb.fr", null, "<escaped JSON>", ...]
+    if (!Array.isArray(wrapper)) continue;
+    if (wrapper[0] !== 'wrb.fr') continue;
+    if (!wrapper[2]) continue;
+
+    try {
+      const inner = JSON.parse(wrapper[2]);
+      const result = extractFromInnerPayload(inner, state, callbacks);
+      if (result) {
+        results.push(result);
+      }
+    } catch {
+      // Inner JSON parse failed
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Extract useful data from the inner payload
+ */
+function extractFromInnerPayload(
+  inner: unknown,
+  state: StreamState,
+  callbacks: StreamCallbacks
+): GeminiParsedChunk | null {
+  const result: GeminiParsedChunk = {};
+
+  if (!Array.isArray(inner)) return null;
+
+  // Extract conversation and response IDs
+  // Common formats:
+  // [null, ["c_xxx", "r_xxx"]] - IDs only
+  // [[["c_xxx", "r_xxx"]], ...] - Full response with IDs at start
+  // [null, [null, "r_xxx"]] - Response ID only (first chunk)
+  // [null, ["c_xxx", "r_xxx"]] - Both IDs (second chunk)
+
+  // Try to find IDs in various locations
+  const findIds = (obj: unknown, depth = 0): { convId?: string; respId?: string } => {
+    if (depth > 5) return {};
+
+    if (Array.isArray(obj)) {
+      // Check if this array contains IDs directly
+      if (obj.length >= 2) {
+        const first = obj[0];
+        const second = obj[1];
+
+        // ["c_xxx", "r_xxx"] or [null, "r_xxx"]
+        if (typeof first === 'string' && first.startsWith('c_')) {
+          return { convId: first, respId: typeof second === 'string' && second.startsWith('r_') ? second : undefined };
+        }
+        if (first === null && typeof second === 'string' && second.startsWith('r_')) {
+          return { respId: second };
+        }
+      }
+
+      // Recurse into array elements
+      for (const item of obj) {
+        const found = findIds(item, depth + 1);
+        if (found.convId || found.respId) return found;
+      }
+    }
+
+    return {};
+  };
+
+  const ids = findIds(inner);
+
+  if (ids.convId) {
+    result.conversationId = ids.convId;
+    if (!state.conversationId) {
+      state.conversationId = ids.convId;
+      callbacks.onConversationId?.(ids.convId);
+    }
+  }
+
+  if (ids.respId) {
+    result.responseId = ids.respId;
+    if (!state.responseId) {
+      state.responseId = ids.respId;
+      callbacks.onResponseId?.(ids.respId);
+      if (state.conversationId) {
+        callbacks.onMessageStart?.(state.conversationId, ids.respId);
+      }
+    }
+  }
+
+  // Extract text from response
+  // The text is often deeply nested. Common locations:
+  // inner[4][0][0] - Main response text
+  // inner[4][0][1][0] - Alternative location
+  const extractText = (obj: unknown, depth = 0): string | null => {
+    if (depth > 10) return null;
+
+    if (typeof obj === 'string') {
+      // Skip IDs and very short strings
+      if (obj.startsWith('c_') || obj.startsWith('r_')) return null;
+      // Look for substantial text (likely the response)
+      if (obj.length > 20 && !obj.includes('boq_assistant')) {
+        return obj;
+      }
+    }
+
+    if (Array.isArray(obj)) {
+      // Check if this looks like a text content array
+      // Often the text is at index 0 of a small array
+      for (const item of obj) {
+        const found = extractText(item, depth + 1);
+        if (found) return found;
+      }
+    }
+
+    return null;
+  };
+
+  // Try specific known locations first
+  let text: string | null = null;
+
+  // inner[4][0][0] - Common location for response text
+  if (Array.isArray(inner[4]) && Array.isArray(inner[4][0])) {
+    const candidate = inner[4][0][0];
+    if (typeof candidate === 'string' && candidate.length > 0) {
+      text = candidate;
+    }
+  }
+
+  // Fallback to searching
+  if (!text) {
+    text = extractText(inner);
+  }
+
+  if (text) {
+    result.text = text;
+
+    // Calculate delta (new text since last update)
+    if (text.length > state.fullResponse.length) {
+      const delta = text.substring(state.fullResponse.length);
+      state.fullResponse = text;
+      callbacks.onTextDelta?.(delta, text);
+
+      // Update content blocks for step building
+      let textBlock = state.contentBlocks.get(0);
+      if (!textBlock) {
+        textBlock = { type: 'text', index: 0, text: '' };
+        state.contentBlocks.set(0, textBlock);
+      }
+      textBlock.text = text;
+    }
+  }
+
+  // Extract title if present
+  // Title is often at inner[...][10][0] or as a single-element array
+  const extractTitle = (obj: unknown, depth = 0): string | null => {
+    if (depth > 8) return null;
+
+    if (Array.isArray(obj)) {
+      // Single-element array with a short string is often a title
+      if (obj.length === 1 && typeof obj[0] === 'string' && obj[0].length < 100 && obj[0].length > 2) {
+        // Skip things that look like IDs
+        if (!obj[0].startsWith('c_') && !obj[0].startsWith('r_') && !obj[0].includes('boq_')) {
+          return obj[0];
+        }
+      }
+
+      // Also check at index 10 which is a common title location
+      if (obj.length > 10 && Array.isArray(obj[10]) && typeof obj[10][0] === 'string') {
+        return obj[10][0];
+      }
+
+      // Recurse
+      for (let i = 0; i < obj.length && i < 15; i++) {
+        const found = extractTitle(obj[i], depth + 1);
+        if (found) return found;
+      }
+    }
+
+    return null;
+  };
+
+  const title = extractTitle(inner);
+  if (title && !state.title) {
+    result.title = title;
+    state.title = title;
+    callbacks.onTitle?.(title);
+  }
+
+  // Return result if we found anything useful
+  if (result.conversationId || result.responseId || result.text || result.title) {
+    return result;
+  }
+
+  return null;
+}
+
+/**
+ * Process a raw data chunk from the stream (main entry point)
+ */
+export function processStreamChunk(
   chunk: string,
   state: StreamState,
   callbacks: StreamCallbacks
 ): void {
-  const lines = chunk.split('\n');
-
-  for (const line of lines) {
-    if (!line.startsWith('data: ')) continue;
-
-    try {
-      const data = JSON.parse(line.slice(6));
-      processSSEEvent(data, state, callbacks);
-    } catch {
-      // Not valid JSON, skip
-    }
-  }
+  parseGeminiStream(chunk, state, callbacks);
 }
 
-// Process a single SSE event
-function processSSEEvent(
-  data: Record<string, unknown>,
+/**
+ * Finalize the stream and call completion callback
+ */
+export function finalizeStream(
   state: StreamState,
   callbacks: StreamCallbacks
 ): void {
-  const { contentBlocks, pendingCitations } = state;
-
-  // message_start
-  if (data.type === 'message_start') {
-    const message = data.message as { uuid?: string } | undefined;
-    if (message?.uuid) {
-      state.lastMessageUuid = message.uuid;
-      callbacks.onMessageStart?.(message.uuid);
-    }
+  // Process any remaining buffer
+  if (state.buffer.trim()) {
+    parseGeminiStream('', state, callbacks);
   }
 
-  // content_block_start
-  if (data.type === 'content_block_start') {
-    const blockIndex = data.index as number;
-    const contentBlock = data.content_block as Record<string, unknown> | undefined;
-    const blockType = (contentBlock?.type as string) || 'text';
-
-    const block: ContentBlock = {
-      type: blockType as ContentBlock['type'],
-      index: blockIndex
-    };
-
-    if (blockType === 'thinking') {
-      block.thinking = '';
-      block.summaries = [];
-      block.start_timestamp = new Date().toISOString();
-      block.thinkingText = '';
-      callbacks.onThinkingStart?.(blockIndex);
-    } else if (blockType === 'tool_use') {
-      block.name = (contentBlock?.name as string) || 'unknown';
-      block.partial_json = '';
-      block.approval_key = contentBlock?.approval_key as string | undefined;
-      block.toolName = block.name;
-      block.toolInput = '';
-      block.toolMessage = (contentBlock?.message as string) || '';
-      callbacks.onToolStart?.(block.name, block.toolMessage, blockIndex);
-    } else if (blockType === 'tool_result') {
-      block.tool_use_id = contentBlock?.tool_use_id as string | undefined;
-      block.is_error = (contentBlock?.is_error as boolean) || false;
-      block.content = null;
-      block.toolName = (contentBlock?.name as string) || '';
-      block.isError = block.is_error;
-      block.toolResult = parseDisplayContent(contentBlock?.display_content);
-
-      if (block.toolResult) {
-        callbacks.onToolResult?.(block.toolName || '', block.toolResult, block.is_error || false, blockIndex);
-      }
-    } else if (blockType === 'text') {
-      block.text = '';
-      block.citations = [];
-      block.flags = [];
-    }
-
-    contentBlocks.set(blockIndex, block);
-  }
-
-  // content_block_stop
-  if (data.type === 'content_block_stop') {
-    const blockIndex = data.index as number;
-    const block = contentBlocks.get(blockIndex);
-
-    if (block?.type === 'thinking') {
-      block.stop_timestamp = (data.stop_timestamp as string) || new Date().toISOString();
-      callbacks.onThinkingStop?.(
-        block.thinking || block.thinkingText || '',
-        block.summaries || [],
-        blockIndex
-      );
-    } else if (block?.type === 'tool_use') {
-      block.buffered_input = (data.buffered_input as string) || block.partial_json || '{}';
-      callbacks.onToolStop?.(
-        block.name || block.toolName || '',
-        block.buffered_input || block.toolInput || '',
-        blockIndex
-      );
-    }
-  }
-
-  // content_block_delta
-  if (data.type === 'content_block_delta') {
-    const blockIndex = data.index as number;
-    const block = contentBlocks.get(blockIndex);
-    const delta = data.delta as Record<string, unknown> | undefined;
-    const deltaType = delta?.type as string;
-
-    if (!block) return;
-
-    // flag_delta
-    if (deltaType === 'flag_delta' && delta?.flag) {
-      block.flags = block.flags || [];
-      const flag = delta.flag as string;
-      if (!block.flags.includes(flag)) {
-        block.flags.push(flag);
-      }
-    }
-
-    // Text block deltas
-    if (block.type === 'text') {
-      if (deltaType === 'text_delta' && delta?.text) {
-        const text = delta.text as string;
-        block.text = (block.text || '') + text;
-        state.fullResponse += text;
-        callbacks.onTextDelta?.(text, state.fullResponse, blockIndex);
-      } else if (deltaType === 'citation_start_delta' && delta?.citation) {
-        const citation = delta.citation as Record<string, unknown>;
-        pendingCitations.set(citation.uuid as string, {
-          uuid: citation.uuid as string,
-          start_index: (block.text || '').length,
-          url: citation.url as string | undefined,
-          title: citation.title as string | undefined,
-          source_type: citation.source_type as string | undefined
-        });
-      } else if (deltaType === 'citation_end_delta' && delta?.citation_uuid) {
-        const citationUuid = delta.citation_uuid as string;
-        const pendingCitation = pendingCitations.get(citationUuid);
-        if (pendingCitation) {
-          pendingCitation.end_index = (block.text || '').length;
-          block.citations = block.citations || [];
-          block.citations.push(pendingCitation);
-          pendingCitations.delete(citationUuid);
-          callbacks.onCitation?.(pendingCitation, blockIndex);
-        }
-      }
-    }
-
-    // Thinking block deltas
-    if (block.type === 'thinking') {
-      if (deltaType === 'thinking_delta' && delta?.thinking) {
-        const thinking = delta.thinking as string;
-        block.thinking = (block.thinking || '') + thinking;
-        block.thinkingText = block.thinking;
-        callbacks.onThinkingDelta?.(block.thinking, blockIndex);
-      } else if (deltaType === 'thinking_summary_delta' && delta?.summary) {
-        block.summaries = block.summaries || [];
-        block.summaries.push(delta.summary as { summary: string } | string);
-        const summary = delta.summary as { summary?: string } | string;
-        block.thinkingSummary = typeof summary === 'object' ? summary.summary : summary;
-      } else if (deltaType === 'thinking_cut_off_delta') {
-        block.cut_off = (delta?.cut_off as boolean) ?? true;
-      }
-    }
-
-    // Tool use block deltas
-    if (block.type === 'tool_use') {
-      if (deltaType === 'input_json_delta' && delta?.partial_json) {
-        block.partial_json = (block.partial_json || '') + (delta.partial_json as string);
-        block.toolInput = block.partial_json;
-      }
-    }
-
-    // Tool result block deltas
-    if (block.type === 'tool_result') {
-      if (deltaType === 'input_json_delta' && delta?.partial_json) {
-        const rawJson = (block.partial_json || '') + (delta.partial_json as string);
-        block.partial_json = rawJson;
-        try {
-          const parsed = JSON.parse(rawJson);
-          if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((d: unknown) => typeof d === 'object' && d !== null && 'type' in d)) {
-            block.content = parsed;
-          } else {
-            block.content = [{ type: 'text', text: rawJson }];
-          }
-          if (Array.isArray(parsed)) {
-            block.toolResult = parsed;
-          } else if (parsed.rich_content) {
-            block.toolResult = { rich_content: parsed.rich_content };
-          } else if (parsed.link) {
-            block.toolResult = { link: parsed.link };
-          } else {
-            block.toolResult = { json_block: parsed };
-          }
-          callbacks.onToolResult?.(block.toolName || '', block.toolResult, block.is_error || false, blockIndex);
-        } catch {
-          block.content = [{ type: 'text', text: rawJson }];
-        }
-      }
-    }
-  }
-
-  // tool_use_block_update_delta
-  if (data.type === 'tool_use_block_update_delta') {
-    const blockIndex = data.index as number;
-    const block = contentBlocks.get(blockIndex);
-    if (block && data.message) {
-      block.toolMessage = data.message as string;
-      callbacks.onToolStart?.(block.name || block.toolName || '', block.toolMessage, blockIndex);
-    }
-  }
-
-  // thinking_summary_delta at event level
-  if (data.type === 'thinking_summary_delta') {
-    const blockIndex = data.index as number;
-    const block = contentBlocks.get(blockIndex);
-    if (block && data.summary) {
-      block.summaries = block.summaries || [];
-      block.summaries.push(data.summary as { summary: string } | string);
-    }
-  }
-
-  // tool_approval
-  if (data.type === 'tool_approval') {
-    callbacks.onToolApproval?.(
-      data.tool_name as string,
-      data.approval_key as string,
-      data.input
-    );
-  }
-
-  // compaction_status
-  if (data.type === 'compaction_status') {
-    callbacks.onCompaction?.(data.status as string, data.message as string | undefined);
-  }
-
-  // message_delta with stop_reason - message complete
-  const messageDelta = data.delta as { stop_reason?: string } | undefined;
-  if (data.type === 'message_delta' && messageDelta?.stop_reason) {
-    const steps = buildSteps(contentBlocks);
-    pendingCitations.clear();
-    callbacks.onComplete?.(state.fullResponse, steps, state.lastMessageUuid);
-  }
+  callbacks.onComplete?.(state.fullResponse, state.conversationId, state.responseId);
 }
+
+// Re-export types for compatibility
+export type { GeminiParsedChunk };
