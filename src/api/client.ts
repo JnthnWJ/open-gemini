@@ -38,24 +38,41 @@ export async function isAuthenticated(): Promise<boolean> {
 }
 
 // Get stored session tokens for API requests
-export function getSessionTokens(): { csrfToken: string; buildVersion: string; frontendSessionId: string } | null {
+export function getSessionTokens(): {
+  csrfToken: string;
+  buildVersion: string;
+  frontendSessionId: string;
+  sessionHash: string;
+  clientUuid: string;
+} | null {
   const csrfToken = store.get('csrfToken');
   const buildVersion = store.get('buildVersion');
   const frontendSessionId = store.get('frontendSessionId');
+  const sessionHash = store.get('sessionHash');
+  const clientUuid = store.get('clientUuid');
 
   if (!csrfToken || !buildVersion) return null;
-  return { csrfToken, buildVersion, frontendSessionId: frontendSessionId || '-1' };
+  return {
+    csrfToken,
+    buildVersion,
+    frontendSessionId: frontendSessionId || '-1',
+    sessionHash: sessionHash || '',
+    clientUuid: clientUuid || crypto.randomUUID()
+  };
 }
 
 // Extract tokens from Gemini page (called after login)
 export async function extractGeminiTokens(webContents: Electron.WebContents): Promise<{
   csrfToken: string;
   buildVersion: string;
+  sessionHash: string;
+  clientUuid: string;
 }> {
   const result = await webContents.executeJavaScript(`
     (function() {
       let csrfToken = null;
       let buildVersion = null;
+      let sessionHash = null;
       
       const scripts = document.querySelectorAll('script');
       for (let script of scripts) {
@@ -68,23 +85,44 @@ export async function extractGeminiTokens(webContents: Electron.WebContents): Pr
         // Extract build version
         const blMatch = text.match(/boq_assistant-bard-web-server_[\\d._a-z]+/i);
         if (blMatch) buildVersion = blMatch[0];
+        
+        // Extract WIZ_global_data.cfb (session hash)
+        // Patterns to try: "cfb":"xxx" or WIZ_global_data.cfb = "xxx"
+        const cfbMatch = text.match(/"cfb":"([^"]+)"/);
+        if (cfbMatch) sessionHash = cfbMatch[1];
+        
+        // Also try looking for session hash in x-goog-ext header format references
+        const hashMatch = text.match(/\\[1,null,null,null,"([^"]+)",null,null,0/);
+        if (hashMatch && !sessionHash) sessionHash = hashMatch[1];
       }
       
-      return { csrfToken, buildVersion };
+      return { csrfToken, buildVersion, sessionHash };
     })()
   `);
 
   if (!result.csrfToken) throw new Error('Failed to extract CSRF token');
   if (!result.buildVersion) throw new Error('Failed to extract build version');
 
+  // Generate a client UUID if not already stored
+  const clientUuid = store.get('clientUuid') || crypto.randomUUID();
+
   // Store tokens
   store.set('csrfToken', result.csrfToken);
   store.set('buildVersion', result.buildVersion);
   store.set('frontendSessionId', String(-Math.floor(Math.random() * 1e9)));
+  store.set('sessionHash', result.sessionHash || '');
+  store.set('clientUuid', clientUuid);
 
   console.log('[Auth] Stored tokens - CSRF:', result.csrfToken.substring(0, 20) + '...', 'Build:', result.buildVersion);
+  console.log('[Auth] Session hash:', result.sessionHash ? result.sessionHash.substring(0, 20) + '...' : 'not found');
+  console.log('[Auth] Client UUID:', clientUuid);
 
-  return result;
+  return {
+    csrfToken: result.csrfToken,
+    buildVersion: result.buildVersion,
+    sessionHash: result.sessionHash || '',
+    clientUuid
+  };
 }
 
 // Check if we have Google session cookies (without requiring tokens)
@@ -104,11 +142,30 @@ function toBuffer(data: UploadFilePayload['data']): Buffer {
 }
 
 // Set common headers for Gemini requests
-function setCommonHeaders(request: Electron.ClientRequest): void {
+function setCommonHeaders(
+  request: Electron.ClientRequest,
+  options?: { modelId?: string; clientUuid?: string }
+): void {
   request.setHeader('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
   request.setHeader('Origin', BASE_URL);
   request.setHeader('X-Same-Domain', '1');
-  request.setHeader('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+  request.setHeader('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36');
+
+  // x-goog-ext-525001261-jspb contains model selection context
+  // Format: [1,null,null,null,"<model_id>",null,null,0,[4],null,null,2]
+  // Default to Fast model (56fdd199312815e2)
+  const modelId = options?.modelId || '56fdd199312815e2';
+  const contextHeader = JSON.stringify([1, null, null, null, modelId, null, null, 0, [4], null, null, 2]);
+  request.setHeader('x-goog-ext-525001261-jspb', contextHeader);
+
+  // x-goog-ext-525005358-jspb contains client UUID for tracking
+  // Format: ["<uuid>",1]
+  const uuid = options?.clientUuid || crypto.randomUUID();
+  const uuidHeader = JSON.stringify([uuid, 1]);
+  request.setHeader('x-goog-ext-525005358-jspb', uuidHeader);
+
+  // Feature flags header
+  request.setHeader('x-goog-ext-73010989-jspb', '[0]');
 }
 
 // Build the f.req payload for a message
@@ -304,7 +361,9 @@ export async function makeRequest(
       useSessionCookies: true,
     });
 
-    setCommonHeaders(request);
+    // Get tokens for context headers
+    const tokens = getSessionTokens();
+    setCommonHeaders(request, tokens ? { clientUuid: tokens.clientUuid } : undefined);
 
     let responseData = '';
     let statusCode = 0;
@@ -476,7 +535,7 @@ export async function streamCompletion(
       useSessionCookies: true,
     });
 
-    setCommonHeaders(request);
+    setCommonHeaders(request, { clientUuid: tokens.clientUuid });
 
     let fullText = '';
     let newConversationId = conversationId || '';

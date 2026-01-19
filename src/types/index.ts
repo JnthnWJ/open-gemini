@@ -11,6 +11,8 @@ export interface StoreSchema {
   csrfToken?: string;           // SNlM0e token for at= parameter
   buildVersion?: string;        // bl= parameter (e.g., boq_assistant-bard-web-server_20260114.01_p1)
   frontendSessionId?: string;   // f.sid parameter (negative integer)
+  sessionHash?: string;         // Session hash for x-goog-ext-525001261-jspb header
+  clientUuid?: string;          // Client UUID for x-goog-ext-525005358-jspb header
   settings: SettingsSchema;
 }
 
