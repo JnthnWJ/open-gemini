@@ -128,3 +128,31 @@ export interface CreateConversationResponse extends ConversationData {
   conversationId: string;
   parentMessageUuid: string;
 }
+
+// Gemini-specific types
+
+// Gemini file reference in message payload
+export interface GeminiFileRef {
+  path: string;        // /contrib_service/ttl_1d/...
+  mimeType: string;    // image/png, application/pdf, etc.
+  filename: string;    // Original filename
+}
+
+// Gemini conversation from history
+export interface GeminiConversation {
+  id: string;          // c_xxxxx format
+  title: string;
+  timestamp: number;   // Unix timestamp in ms
+}
+
+// Gemini parsed response chunk
+export interface GeminiParsedChunk {
+  text?: string;
+  conversationId?: string;
+  responseId?: string;
+  title?: string;
+  isComplete?: boolean;
+}
+
+// Gemini model types
+export type GeminiModel = 'fast' | 'thinking' | 'pro';

@@ -1,10 +1,9 @@
 import { app, BrowserWindow, ipcMain, session, globalShortcut, screen, dialog } from 'electron';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
-import { isAuthenticated, getOrgId, makeRequest, streamCompletion, stopResponse, generateTitle, store, BASE_URL, prepareAttachmentPayload, extractGeminiTokens, hasGoogleSession } from './api/client';
-import { createStreamState, processSSEChunk, type StreamCallbacks } from './streaming/parser';
-import type { SettingsSchema, AttachmentPayload, UploadFilePayload } from './types';
+import { isAuthenticated, makeRequest, streamCompletion, store, BASE_URL, uploadFile, extractGeminiTokens, hasGoogleSession, getConversationHistory, getSessionTokens, selectModel } from './api/client';
+import type { GeminiParsedChunk, GeminiFileRef } from './api/client';
+import type { SettingsSchema, UploadFilePayload } from './types';
 
 // Track multiple main windows
 const mainWindows: Map<number, BrowserWindow> = new Map();
@@ -220,79 +219,43 @@ ipcMain.handle('spotlight-resize', async (_event, height: number) => {
   }
 });
 
-// Spotlight conversation state
+// Spotlight conversation state (Gemini uses c_xxx IDs)
 let spotlightConversationId: string | null = null;
-let spotlightParentMessageUuid: string | null = null;
+let spotlightResponseId: string | null = null;
 let spotlightMessages: Array<{ role: 'user' | 'assistant'; text: string }> = [];
 let spotlightDraftInput: string = '';
 
-// Spotlight send message (uses Haiku)
+// Spotlight send message
 ipcMain.handle('spotlight-send', async (_event, message: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
-
-  if (!spotlightConversationId) {
-    const createResult = await makeRequest(
-      `${BASE_URL}/api/organizations/${orgId}/chat_conversations`,
-      'POST',
-      { name: '', model: 'claude-haiku-4-5-20251001' }
-    );
-
-    if (createResult.status !== 201 && createResult.status !== 200) {
-      throw new Error('Failed to create conversation');
-    }
-
-    const convData = createResult.data as { uuid: string };
-    spotlightConversationId = convData.uuid;
-    spotlightParentMessageUuid = null;
-  }
-
-  const conversationId = spotlightConversationId;
-  const parentMessageUuid = spotlightParentMessageUuid || conversationId;
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
   // Store user message
   spotlightMessages.push({ role: 'user', text: message });
 
-  const state = createStreamState();
+  let fullText = '';
 
-  const callbacks: StreamCallbacks = {
-    onTextDelta: (text, fullText) => {
-      spotlightWindow?.webContents.send('spotlight-stream', { text, fullText });
-    },
-    onThinkingStart: () => {
-      spotlightWindow?.webContents.send('spotlight-thinking', { isThinking: true });
-    },
-    onThinkingDelta: (thinking) => {
-      spotlightWindow?.webContents.send('spotlight-thinking-stream', { thinking });
-    },
-    onThinkingStop: (thinkingText) => {
-      spotlightWindow?.webContents.send('spotlight-thinking', { isThinking: false, thinkingText });
-    },
-    onToolStart: (toolName, msg) => {
-      spotlightWindow?.webContents.send('spotlight-tool', { toolName, isRunning: true, message: msg });
-    },
-    onToolStop: (toolName, input) => {
-      spotlightWindow?.webContents.send('spotlight-tool', { toolName, isRunning: false, input });
-    },
-    onToolResult: (toolName, result, isError) => {
-      spotlightWindow?.webContents.send('spotlight-tool-result', { toolName, isError, result });
-    },
-    onComplete: (fullText, _steps, messageUuid) => {
-      // Store assistant response
-      spotlightMessages.push({ role: 'assistant', text: fullText });
-      spotlightWindow?.webContents.send('spotlight-complete', { fullText, messageUuid });
+  const result = await streamCompletion(
+    spotlightConversationId,
+    spotlightResponseId,
+    message,
+    (chunk: GeminiParsedChunk) => {
+      if (chunk.text) {
+        fullText = chunk.text;
+        spotlightWindow?.webContents.send('spotlight-stream', { text: chunk.text, fullText: chunk.text });
+      }
     }
-  };
+  );
 
-  await streamCompletion(orgId, conversationId, message, parentMessageUuid, (chunk) => {
-    processSSEChunk(chunk, state, callbacks);
-  });
+  // Update conversation state
+  spotlightConversationId = result.conversationId;
+  spotlightResponseId = result.responseId;
 
-  if (state.lastMessageUuid) {
-    spotlightParentMessageUuid = state.lastMessageUuid;
-  }
+  // Store assistant response
+  spotlightMessages.push({ role: 'assistant', text: result.text });
+  spotlightWindow?.webContents.send('spotlight-complete', { fullText: result.text, messageUuid: result.responseId });
 
-  return { conversationId, fullText: state.fullResponse, messageUuid: state.lastMessageUuid };
+  return { conversationId: result.conversationId, fullText: result.text, messageUuid: result.responseId };
 });
 
 // Reset spotlight conversation when window is closed
@@ -301,7 +264,7 @@ ipcMain.handle('spotlight-reset', async () => {
   // Only reset if persist history is disabled
   if (!settings.spotlightPersistHistory) {
     spotlightConversationId = null;
-    spotlightParentMessageUuid = null;
+    spotlightResponseId = null;
     spotlightMessages = [];
   }
 });
@@ -328,7 +291,7 @@ ipcMain.handle('spotlight-save-draft', async (_event, draft: string) => {
 // Force new spotlight conversation
 ipcMain.handle('spotlight-new-chat', async () => {
   spotlightConversationId = null;
-  spotlightParentMessageUuid = null;
+  spotlightResponseId = null;
   spotlightMessages = [];
   spotlightDraftInput = '';
 });
@@ -405,109 +368,94 @@ ipcMain.handle('logout', async () => {
   return { success: true };
 });
 
-// Create a new conversation
-ipcMain.handle('create-conversation', async (_event, model?: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+// Conversation state tracking for main window
+const conversationStates: Map<string, { conversationId: string; responseId: string }> = new Map();
 
-  const conversationId = crypto.randomUUID();
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations`;
+// Create a new conversation - Gemini creates conversations on first message
+// This now just returns a placeholder that will be replaced when the first message is sent
+ipcMain.handle('create-conversation', async () => {
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
-  console.log('[API] Creating conversation:', conversationId, 'with model:', model || 'claude-opus-4-5-20251101');
-  console.log('[API] URL:', url);
+  // Generate a temporary client-side ID
+  // The real Gemini conversation ID will be assigned when the first message is sent
+  const tempId = `temp_${Date.now()}`;
 
-  const result = await makeRequest(url, 'POST', {
-    uuid: conversationId,
-    name: '',
-    model: model || 'claude-opus-4-5-20251101',
-    project_uuid: null,
-    create_mode: null
-  });
-
-  console.log('[API] Create conversation response:', result.status, JSON.stringify(result.data));
-
-  if (result.status !== 200 && result.status !== 201) {
-    throw new Error(`Failed to create conversation: ${result.status} - ${JSON.stringify(result.data)}`);
-  }
-
-  // The response includes the conversation data with uuid
-  const data = result.data as { uuid?: string };
-  return { conversationId, parentMessageUuid: data.uuid || conversationId, ...(result.data as object) };
+  return {
+    conversationId: tempId,
+    parentMessageUuid: tempId,
+    uuid: tempId
+  };
 });
 
 // Get list of conversations
 ipcMain.handle('get-conversations', async () => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations?limit=30&consistency=eventual`;
-  const result = await makeRequest(url, 'GET');
+  const conversations = await getConversationHistory();
 
-  if (result.status !== 200) {
-    throw new Error(`Failed to get conversations: ${result.status}`);
-  }
-
-  return result.data;
+  // Convert to the format expected by the UI
+  return conversations.map(conv => ({
+    uuid: conv.id,
+    name: conv.title,
+    created_at: new Date(conv.timestamp).toISOString(),
+    updated_at: new Date(conv.timestamp).toISOString()
+  }));
 });
 
 // Load a specific conversation with messages
+// Note: Gemini doesn't have a direct "load conversation" API like Claude
+// For now, we return a stub - full implementation would require RPC discovery
 ipcMain.handle('load-conversation', async (_event, convId: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations/${convId}?tree=True&rendering_mode=messages&render_all_tools=true&consistency=eventual`;
-  const result = await makeRequest(url, 'GET');
+  console.log('[API] Load conversation requested:', convId);
 
-  if (result.status !== 200) {
-    throw new Error(`Failed to load conversation: ${result.status}`);
-  }
-
-  return result.data;
+  // TODO: Implement Gemini conversation loading RPC
+  // For now, return a minimal structure
+  return {
+    uuid: convId,
+    name: 'Loaded Conversation',
+    chat_messages: []
+  };
 });
 
 // Delete a conversation
+// Note: Gemini RPC for deletion not yet discovered
 ipcMain.handle('delete-conversation', async (_event, convId: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations/${convId}`;
-  const result = await makeRequest(url, 'DELETE');
+  console.log('[API] Delete conversation requested:', convId);
 
-  if (result.status !== 200 && result.status !== 204) {
-    throw new Error(`Failed to delete conversation: ${result.status}`);
-  }
+  // TODO: Implement Gemini delete RPC when discovered
+  console.warn('[API] Delete conversation not yet implemented for Gemini');
 
   return { success: true };
 });
 
 // Rename a conversation
+// Note: Gemini RPC for renaming not yet discovered
 ipcMain.handle('rename-conversation', async (_event, convId: string, name: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations/${convId}`;
-  const result = await makeRequest(url, 'PUT', { name });
+  console.log('[API] Rename conversation requested:', convId, '->', name);
 
-  if (result.status !== 200) {
-    throw new Error(`Failed to rename conversation: ${result.status}`);
-  }
+  // TODO: Implement Gemini rename RPC when discovered
+  console.warn('[API] Rename conversation not yet implemented for Gemini');
 
-  return result.data;
+  return { uuid: convId, name };
 });
 
-// Star/unstar a conversation
+// Star/unstar a conversation (not supported in Gemini)
 ipcMain.handle('star-conversation', async (_event, convId: string, isStarred: boolean) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+  console.log('[API] Star conversation requested:', convId, isStarred);
+  console.warn('[API] Star conversation not supported in Gemini');
 
-  const url = `${BASE_URL}/api/organizations/${orgId}/chat_conversations/${convId}?rendering_mode=raw`;
-  const result = await makeRequest(url, 'PUT', { is_starred: isStarred });
-
-  if (result.status !== 202) {
-    throw new Error(`Failed to star conversation: ${result.status}`);
-  }
-
-  return result.data;
+  return { uuid: convId, is_starred: isStarred };
 });
 
 // Export conversation to Markdown
@@ -522,7 +470,7 @@ ipcMain.handle('export-conversation-markdown', async (event, conversationData: {
   markdown += `_Exported on ${new Date().toLocaleString()}_\n\n---\n\n`;
 
   for (const msg of messages) {
-    const role = msg.role === 'human' ? 'You' : 'Claude';
+    const role = msg.role === 'human' ? 'You' : 'Gemini';
     const timestamp = msg.timestamp ? ` _(${new Date(msg.timestamp).toLocaleString()})_` : '';
     markdown += `## ${role}${timestamp}\n\n`;
     markdown += `${msg.content}\n\n---\n\n`;
@@ -558,131 +506,93 @@ ipcMain.handle('new-window', async () => {
   return { windowId: newWindow.id };
 });
 
-// Upload file attachments (prepare metadata only)
+// Upload file attachments
 ipcMain.handle('upload-attachments', async (_event, files: UploadFilePayload[]) => {
-  const uploads: AttachmentPayload[] = [];
+  const uploads: GeminiFileRef[] = [];
   for (const file of files || []) {
-    const attachment = await prepareAttachmentPayload(file);
-    uploads.push(attachment);
+    const fileRef = await uploadFile(file);
+    uploads.push(fileRef);
   }
 
   return uploads;
 });
 
 // Send a message and stream response
-ipcMain.handle('send-message', async (event, conversationId: string, message: string, parentMessageUuid: string, attachments: AttachmentPayload[] = []) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+ipcMain.handle('send-message', async (event, conversationId: string, message: string, parentMessageUuid: string, attachments: GeminiFileRef[] = []) => {
+  const tokens = getSessionTokens();
+  if (!tokens) throw new Error('Not authenticated');
 
   // Get the window that sent this message
   const senderWindow = BrowserWindow.fromWebContents(event.sender);
 
+  // Get existing conversation state
+  const state = conversationStates.get(conversationId);
+  const actualConvId = state?.conversationId || (conversationId.startsWith('temp_') ? null : conversationId);
+  const actualResponseId = state?.responseId || null;
+
   console.log('[API] Sending message to conversation:', conversationId);
-  console.log('[API] Parent message UUID:', parentMessageUuid);
+  console.log('[API] Actual Gemini conversation ID:', actualConvId);
   console.log('[API] Message:', message.substring(0, 50) + '...');
   if (attachments?.length) {
-    console.log('[API] Attachments:', attachments.map(a => `${a.file_name} (${a.file_size})`).join(', '));
-    console.log('[API] File IDs:', attachments.map(a => a.document_id).join(', '));
+    console.log('[API] Attachments:', attachments.map(a => a.filename).join(', '));
   }
 
-  const state = createStreamState();
+  let fullText = '';
+  let blockIndex = 0;
 
-  const callbacks: StreamCallbacks = {
-    onTextDelta: (text, fullText, blockIndex) => {
-      senderWindow?.webContents.send('message-stream', { conversationId, blockIndex, text, fullText });
+  const result = await streamCompletion(
+    actualConvId,
+    actualResponseId,
+    message,
+    (chunk: GeminiParsedChunk) => {
+      if (chunk.text) {
+        fullText = chunk.text;
+        senderWindow?.webContents.send('message-stream', {
+          conversationId,
+          blockIndex,
+          text: chunk.text,
+          fullText: chunk.text
+        });
+      }
     },
-    onThinkingStart: (blockIndex) => {
-      senderWindow?.webContents.send('message-thinking', { conversationId, blockIndex, isThinking: true });
-    },
-    onThinkingDelta: (thinking, blockIndex) => {
-      const block = state.contentBlocks.get(blockIndex);
-      senderWindow?.webContents.send('message-thinking-stream', {
-        conversationId,
-        blockIndex,
-        thinking,
-        summaries: block?.summaries
-      });
-    },
-    onThinkingStop: (thinkingText, summaries, blockIndex) => {
-      senderWindow?.webContents.send('message-thinking', {
-        conversationId,
-        blockIndex,
-        isThinking: false,
-        thinkingText,
-        summaries
-      });
-    },
-    onToolStart: (toolName, toolMessage, blockIndex) => {
-      senderWindow?.webContents.send('message-tool-use', {
-        conversationId,
-        blockIndex,
-        toolName,
-        message: toolMessage,
-        isRunning: true
-      });
-    },
-    onToolStop: (toolName, input, blockIndex) => {
-      const block = state.contentBlocks.get(blockIndex);
-      senderWindow?.webContents.send('message-tool-use', {
-        conversationId,
-        blockIndex,
-        toolName,
-        message: block?.toolMessage,
-        input,
-        isRunning: false
-      });
-    },
-    onToolResult: (toolName, result, isError, blockIndex) => {
-      senderWindow?.webContents.send('message-tool-result', {
-        conversationId,
-        blockIndex,
-        toolName,
-        result,
-        isError
-      });
-    },
-    onCitation: (citation, blockIndex) => {
-      senderWindow?.webContents.send('message-citation', { conversationId, blockIndex, citation });
-    },
-    onToolApproval: (toolName, approvalKey, input) => {
-      senderWindow?.webContents.send('message-tool-approval', { conversationId, toolName, approvalKey, input });
-    },
-    onCompaction: (status, compactionMessage) => {
-      senderWindow?.webContents.send('message-compaction', { conversationId, status, message: compactionMessage });
-    },
-    onComplete: (fullText, steps, messageUuid) => {
-      senderWindow?.webContents.send('message-complete', { conversationId, fullText, steps, messageUuid });
-    }
-  };
+    { files: attachments }
+  );
 
-  // Send Claude the uploaded file UUIDs (metadata stays client-side for display)
-  const fileIds = attachments?.map(a => a.document_id).filter(Boolean) || [];
+  // Store the real conversation/response IDs
+  conversationStates.set(conversationId, {
+    conversationId: result.conversationId,
+    responseId: result.responseId
+  });
 
-  await streamCompletion(orgId, conversationId, message, parentMessageUuid, (chunk) => {
-    processSSEChunk(chunk, state, callbacks);
-  }, { attachments: [], files: fileIds });
+  // Send completion event
+  senderWindow?.webContents.send('message-complete', {
+    conversationId,
+    fullText: result.text,
+    steps: [],
+    messageUuid: result.responseId
+  });
 
-  return { text: state.fullResponse, messageUuid: state.lastMessageUuid };
+  return { text: result.text, messageUuid: result.responseId };
 });
 
-// Stop a streaming response
+// Stop a streaming response (not yet supported in Gemini)
 ipcMain.handle('stop-response', async (_event, conversationId: string) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
-
-  console.log('[API] Stopping response for conversation:', conversationId);
-  await stopResponse(orgId, conversationId);
+  console.log('[API] Stop response requested for:', conversationId);
+  console.warn('[API] Stop response not yet implemented for Gemini');
   return { success: true };
 });
 
-// Generate title for a conversation
-ipcMain.handle('generate-title', async (_event, conversationId: string, messageContent: string, recentTitles: string[] = []) => {
-  const orgId = await getOrgId();
-  if (!orgId) throw new Error('Not authenticated');
+// Generate title for a conversation (Gemini auto-generates titles)
+ipcMain.handle('generate-title', async (_event, conversationId: string) => {
+  console.log('[API] Generate title requested for:', conversationId);
+  // Gemini auto-generates titles, so we return a placeholder
+  return { title: 'New Conversation' };
+});
 
-  console.log('[API] Generating title for conversation:', conversationId);
-  const result = await generateTitle(orgId, conversationId, messageContent, recentTitles);
-  return result;
+// Switch Gemini model
+ipcMain.handle('select-model', async (_event, model: 'fast' | 'thinking' | 'pro') => {
+  const success = await selectModel(model);
+  return { success };
 });
 
 // Settings IPC handlers

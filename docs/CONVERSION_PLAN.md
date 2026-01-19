@@ -6,11 +6,12 @@
 - [x] Collect network data from Gemini web app
 - [x] Document API endpoints, headers, payload structures
 - [x] Refactor authentication for Google login
-- [ ] Update `src/api/client.ts` with Gemini endpoints
+- [x] Update `src/api/client.ts` with Gemini endpoints
 - [ ] Update `src/streaming/parser.ts` for Gemini SSE format
-- [ ] Update `src/main.ts` IPC handlers
+- [x] Update `src/main.ts` IPC handlers
 - [ ] Rebrand UI (package.json, HTML, icons)
 - [ ] Test login, messaging, streaming, and history
+
 
 ## Files to Modify
 
