@@ -113,9 +113,6 @@ export async function extractGeminiTokens(webContents: Electron.WebContents): Pr
   store.set('sessionHash', result.sessionHash || '');
   store.set('clientUuid', clientUuid);
 
-  console.log('[Auth] Stored tokens - CSRF:', result.csrfToken.substring(0, 20) + '...', 'Build:', result.buildVersion);
-  console.log('[Auth] Session hash:', result.sessionHash ? result.sessionHash.substring(0, 20) + '...' : 'not found');
-  console.log('[Auth] Client UUID:', clientUuid);
 
   return {
     csrfToken: result.csrfToken,
@@ -515,18 +512,12 @@ export async function streamCompletion(
 
   const url = `${BASE_URL}/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=${tokens.buildVersion}&f.sid=${tokens.frontendSessionId}&hl=en&_reqid=${getNextReqId()}&rt=c`;
 
-  console.log('[StreamCompletion] URL:', url);
-  console.log('[StreamCompletion] Build version:', tokens.buildVersion);
-  console.log('[StreamCompletion] CSRF Token (first 20 chars):', tokens.csrfToken?.substring(0, 20));
-
   const body = buildMessagePayload(
     prompt,
     conversationId || undefined,
     responseId || undefined,
     options.files
   );
-
-  console.log('[StreamCompletion] Body length:', body.length);
 
   return new Promise((resolve, reject) => {
     const request = net.request({
@@ -543,8 +534,6 @@ export async function streamCompletion(
     let buffer = '';
 
     request.on('response', (response) => {
-      console.log('[StreamCompletion] Response status:', response.statusCode);
-      console.log('[StreamCompletion] Response headers:', JSON.stringify(response.headers));
 
       if (response.statusCode !== 200) {
         let errorData = '';
@@ -559,13 +548,11 @@ export async function streamCompletion(
       response.on('data', (chunk) => {
         const chunkStr = chunk.toString();
         buffer += chunkStr;
-        console.log('[StreamCompletion] Received chunk, size:', chunkStr.length);
 
         // Try to parse accumulated buffer
         const chunks = parseGeminiChunk(buffer);
-        console.log('[StreamCompletion] Parsed', chunks.length, 'chunks');
         for (const parsed of chunks) {
-          console.log('[StreamCompletion] Parsed chunk:', JSON.stringify(parsed).substring(0, 200));
+
           if (parsed.conversationId) newConversationId = parsed.conversationId;
           if (parsed.responseId) newResponseId = parsed.responseId;
           // Only update text if it's longer (to avoid titles/hashes overwriting response)
@@ -579,12 +566,9 @@ export async function streamCompletion(
       });
 
       response.on('end', () => {
-        console.log('[StreamCompletion] Response ended, buffer size:', buffer.length);
-        console.log('[StreamCompletion] Buffer preview:', buffer.substring(0, 500));
-
         // Final parse of any remaining buffer
         const finalChunks = parseGeminiChunk(buffer);
-        console.log('[StreamCompletion] Final parse found', finalChunks.length, 'chunks');
+
         for (const parsed of finalChunks) {
           if (parsed.conversationId) newConversationId = parsed.conversationId;
           if (parsed.responseId) newResponseId = parsed.responseId;
@@ -593,9 +577,8 @@ export async function streamCompletion(
           }
         }
 
-        console.log('[StreamCompletion] Final result - convId:', newConversationId, 'respId:', newResponseId, 'text length:', fullText.length);
-
         resolve({
+
           conversationId: newConversationId,
           responseId: newResponseId,
           text: fullText
