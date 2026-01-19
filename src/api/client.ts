@@ -173,104 +173,119 @@ export interface GeminiParsedChunk {
 function parseGeminiChunk(rawData: string): GeminiParsedChunk[] {
   const results: GeminiParsedChunk[] = [];
 
-  // Split by line and process each chunk
+  // Split by line and process each JSON chunk separately
+  // Format: )]}'  (XSSI prefix)
+  //         <length>
+  //         [[JSON array]]
+  //         <length>
+  //         [[JSON array]]
   const lines = rawData.split('\n');
-  let currentChunk = '';
 
-  for (const line of lines) {
-    // Skip XSSI prefix
-    if (line.startsWith(")]}'")) continue;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+
+    // Skip XSSI prefix and empty lines
+    if (!line || line.startsWith(")]}'")) continue;
 
     // Skip length indicators (just numbers)
-    if (/^\d+$/.test(line.trim())) continue;
+    if (/^\d+$/.test(line)) continue;
 
-    if (line.trim()) {
-      currentChunk += line;
-    }
-  }
+    // This should be a JSON array line
+    if (!line.startsWith('[[')) continue;
 
-  if (!currentChunk) return results;
+    try {
+      const parsed = JSON.parse(line);
 
-  try {
-    const parsed = JSON.parse(currentChunk);
+      // Iterate through the wrapped responses
+      if (Array.isArray(parsed)) {
+        for (const wrapper of parsed) {
+          // Each wrapper is ["wrb.fr", null, "<escaped JSON>", ...]
+          if (Array.isArray(wrapper) && wrapper[0] === 'wrb.fr' && wrapper[2]) {
+            try {
+              const inner = JSON.parse(wrapper[2]);
+              const result: GeminiParsedChunk = {};
 
-    // Iterate through the wrapped responses
-    if (Array.isArray(parsed)) {
-      for (const wrapper of parsed) {
-        // Each wrapper is ["wrb.fr", null, "<escaped JSON>", ...]
-        if (Array.isArray(wrapper) && wrapper[0] === 'wrb.fr' && wrapper[2]) {
-          try {
-            const inner = JSON.parse(wrapper[2]);
-            const result: GeminiParsedChunk = {};
-
-            // Extract conversation and response IDs
-            // Format: [null, ["c_xxx", "r_xxx"]]
-            if (Array.isArray(inner) && Array.isArray(inner[0])) {
-              const ids = inner[0];
-              if (Array.isArray(ids) && ids.length >= 2) {
-                if (typeof ids[0] === 'string' && ids[0].startsWith('c_')) {
-                  result.conversationId = ids[0];
-                }
-                if (typeof ids[1] === 'string' && ids[1].startsWith('r_')) {
-                  result.responseId = ids[1];
+              // Extract conversation and response IDs
+              // They can be at inner[1] as [convId, respId] OR at inner[0][1] position
+              if (Array.isArray(inner)) {
+                // Check inner[1] for IDs: [convId, respId]
+                if (Array.isArray(inner[1]) && inner[1].length >= 2) {
+                  const ids = inner[1];
+                  if (typeof ids[0] === 'string' && ids[0].startsWith('c_')) {
+                    result.conversationId = ids[0];
+                  }
+                  if (typeof ids[1] === 'string' && ids[1].startsWith('r_')) {
+                    result.responseId = ids[1];
+                  }
                 }
               }
-            }
 
-            // Try to extract text from various possible locations
-            // The text location can vary based on response type
-            const findText = (obj: unknown, depth = 0): string | null => {
-              if (depth > 10) return null;
-              if (typeof obj === 'string' && obj.length > 0 && !obj.startsWith('c_') && !obj.startsWith('r_')) {
-                // Skip IDs and very short strings
-                if (obj.length > 20) return obj;
-              }
-              if (Array.isArray(obj)) {
-                for (const item of obj) {
-                  const found = findText(item, depth + 1);
-                  if (found) return found;
+              // Extract response text - it's typically at inner[4][0][1][0]
+              // Format: inner[4] = [[candidateId, [textContent, ...], ...], ...]
+              if (Array.isArray(inner) && Array.isArray(inner[4])) {
+                const candidates = inner[4];
+                if (Array.isArray(candidates[0])) {
+                  const candidate = candidates[0];
+                  // Text is at candidate[1][0]
+                  if (Array.isArray(candidate[1]) && typeof candidate[1][0] === 'string') {
+                    result.text = candidate[1][0];
+                  }
                 }
               }
-              return null;
-            };
 
-            // Look for response text in common locations
-            if (Array.isArray(inner) && inner[4]) {
-              // Try inner[4][0][0] for response text
-              const textCandidate = inner[4]?.[0]?.[0];
-              if (typeof textCandidate === 'string') {
-                result.text = textCandidate;
+              // Fallback: search for longest string recursively
+              if (!result.text) {
+                const findLongestText = (obj: unknown, depth = 0): string | null => {
+                  if (depth > 15) return null;
+
+                  let longest: string | null = null;
+
+                  if (typeof obj === 'string' && obj.length > 10) {
+                    // Skip IDs and control strings
+                    if (!obj.startsWith('c_') && !obj.startsWith('r_') && !obj.startsWith('rc_')) {
+                      return obj;
+                    }
+                  }
+
+                  if (Array.isArray(obj)) {
+                    for (const item of obj) {
+                      const found = findLongestText(item, depth + 1);
+                      if (found && (!longest || found.length > longest.length)) {
+                        longest = found;
+                      }
+                    }
+                  }
+
+                  return longest;
+                };
+
+                const foundText = findLongestText(inner);
+                if (foundText && foundText.length > 20) {
+                  result.text = foundText;
+                }
               }
-            }
 
-            // Fallback: search for longest string
-            if (!result.text) {
-              const foundText = findText(inner);
-              if (foundText) result.text = foundText;
-            }
-
-            // Check for title in response
-            // Title is often at inner[...][10][0] or similar
-            if (Array.isArray(inner)) {
-              const titleArray = inner.find((item: unknown) =>
-                Array.isArray(item) && item.length === 1 && typeof item[0] === 'string'
-              );
-              if (titleArray && titleArray[0]?.length < 100) {
-                result.title = titleArray[0];
+              // Check for title in response - look in inner[6]
+              // Title is often at inner[6][5][0] or similar positions
+              if (Array.isArray(inner) && Array.isArray(inner[6])) {
+                const titleSection = inner[6];
+                if (Array.isArray(titleSection[5]) && typeof titleSection[5][0] === 'string') {
+                  result.title = titleSection[5][0];
+                }
               }
-            }
 
-            if (result.conversationId || result.responseId || result.text || result.title) {
-              results.push(result);
+              if (result.conversationId || result.responseId || result.text || result.title) {
+                results.push(result);
+              }
+            } catch {
+              // Inner JSON parse failed, skip
             }
-          } catch {
-            // Inner JSON parse failed, skip
           }
         }
       }
+    } catch {
+      // JSON parse failed for this line - may be incomplete
     }
-  } catch {
-    // Outer JSON parse failed - might be incomplete chunk
   }
 
   return results;
@@ -441,12 +456,18 @@ export async function streamCompletion(
 
   const url = `${BASE_URL}/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=${tokens.buildVersion}&f.sid=${tokens.frontendSessionId}&hl=en&_reqid=${getNextReqId()}&rt=c`;
 
+  console.log('[StreamCompletion] URL:', url);
+  console.log('[StreamCompletion] Build version:', tokens.buildVersion);
+  console.log('[StreamCompletion] CSRF Token (first 20 chars):', tokens.csrfToken?.substring(0, 20));
+
   const body = buildMessagePayload(
     prompt,
     conversationId || undefined,
     responseId || undefined,
     options.files
   );
+
+  console.log('[StreamCompletion] Body length:', body.length);
 
   return new Promise((resolve, reject) => {
     const request = net.request({
@@ -463,21 +484,29 @@ export async function streamCompletion(
     let buffer = '';
 
     request.on('response', (response) => {
+      console.log('[StreamCompletion] Response status:', response.statusCode);
+      console.log('[StreamCompletion] Response headers:', JSON.stringify(response.headers));
+
       if (response.statusCode !== 200) {
         let errorData = '';
         response.on('data', (chunk) => { errorData += chunk.toString(); });
         response.on('end', () => {
+          console.error('[StreamCompletion] Error response:', errorData);
           reject(new Error(`StreamGenerate failed: ${response.statusCode} - ${errorData}`));
         });
         return;
       }
 
       response.on('data', (chunk) => {
-        buffer += chunk.toString();
+        const chunkStr = chunk.toString();
+        buffer += chunkStr;
+        console.log('[StreamCompletion] Received chunk, size:', chunkStr.length);
 
         // Try to parse accumulated buffer
         const chunks = parseGeminiChunk(buffer);
+        console.log('[StreamCompletion] Parsed', chunks.length, 'chunks');
         for (const parsed of chunks) {
+          console.log('[StreamCompletion] Parsed chunk:', JSON.stringify(parsed).substring(0, 200));
           if (parsed.conversationId) newConversationId = parsed.conversationId;
           if (parsed.responseId) newResponseId = parsed.responseId;
           if (parsed.text) fullText = parsed.text;
@@ -487,8 +516,12 @@ export async function streamCompletion(
       });
 
       response.on('end', () => {
+        console.log('[StreamCompletion] Response ended, buffer size:', buffer.length);
+        console.log('[StreamCompletion] Buffer preview:', buffer.substring(0, 500));
+
         // Final parse of any remaining buffer
         const finalChunks = parseGeminiChunk(buffer);
+        console.log('[StreamCompletion] Final parse found', finalChunks.length, 'chunks');
         for (const parsed of finalChunks) {
           if (parsed.conversationId) newConversationId = parsed.conversationId;
           if (parsed.responseId) newResponseId = parsed.responseId;
@@ -497,6 +530,8 @@ export async function streamCompletion(
           }
         }
 
+        console.log('[StreamCompletion] Final result - convId:', newConversationId, 'respId:', newResponseId, 'text length:', fullText.length);
+
         resolve({
           conversationId: newConversationId,
           responseId: newResponseId,
@@ -504,10 +539,16 @@ export async function streamCompletion(
         });
       });
 
-      response.on('error', reject);
+      response.on('error', (err) => {
+        console.error('[StreamCompletion] Response error:', err);
+        reject(err);
+      });
     });
 
-    request.on('error', reject);
+    request.on('error', (err) => {
+      console.error('[StreamCompletion] Request error:', err);
+      reject(err);
+    });
     request.write(body);
     request.end();
   });
