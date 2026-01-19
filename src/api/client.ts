@@ -616,9 +616,11 @@ export async function getConversationHistory(): Promise<Array<{
   const body = `f.req=${encodeURIComponent(JSON.stringify([[['MaZiqc', '[]', null, 'generic']]]))}` +
     `&at=${encodeURIComponent(tokens.csrfToken)}`;
 
+  console.log('[API] Fetching conversation history...');
   const result = await makeRequest(url, 'POST', body);
 
   if (result.status !== 200) {
+    console.error(`[API] History fetch failed: ${result.status}`);
     throw new Error(`Failed to get conversation history: ${result.status}`);
   }
 
@@ -627,18 +629,34 @@ export async function getConversationHistory(): Promise<Array<{
   try {
     // Parse the nested response structure
     const data = result.data;
+
     if (Array.isArray(data)) {
       for (const wrapper of data) {
         if (Array.isArray(wrapper) && wrapper[0] === 'wrb.fr' && wrapper[1] === 'MaZiqc' && wrapper[2]) {
           const inner = JSON.parse(wrapper[2]);
-          // inner should be an array of conversation arrays
+          let potentialList: any[] = [];
+
           if (Array.isArray(inner)) {
-            for (const conv of inner) {
-              if (Array.isArray(conv) && conv[0] && typeof conv[0] === 'string' && conv[0].startsWith('c_')) {
+            // Conversation list is typically at index 2 based on logs
+            if (inner.length > 2 && Array.isArray(inner[2])) {
+              potentialList = inner[2];
+            } else if (inner.length > 1 && Array.isArray(inner[1])) {
+              // Fallback: check index 1
+              potentialList = inner[1];
+            } else {
+              // Fallback: check the array itself
+              potentialList = inner;
+            }
+          }
+
+          for (const item of potentialList) {
+            if (Array.isArray(item)) {
+              // Check if this item looks like a conversation [id, title, ...]
+              if (typeof item[0] === 'string' && item[0].startsWith('c_')) {
                 conversations.push({
-                  id: conv[0],
-                  title: conv[1] || 'Untitled',
-                  timestamp: Array.isArray(conv[5]) ? conv[5][0] * 1000 : Date.now()
+                  id: item[0],
+                  title: item[1] || 'Untitled',
+                  timestamp: Array.isArray(item[5]) ? item[5][0] * 1000 : Date.now()
                 });
               }
             }
@@ -650,6 +668,7 @@ export async function getConversationHistory(): Promise<Array<{
     console.error('[API] Failed to parse conversation history:', err);
   }
 
+  console.log(`[API] Found ${conversations.length} conversations`);
   return conversations;
 }
 
