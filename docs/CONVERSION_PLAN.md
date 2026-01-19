@@ -9,7 +9,7 @@
 - [x] Update `src/api/client.ts` with Gemini endpoints
 - [x] Update `src/streaming/parser.ts` for Gemini SSE format
 - [x] Update `src/main.ts` IPC handlers
-- [ ] Rebrand UI (package.json, HTML, icons)
+- [x] Rebrand UI (package.json, HTML, icons)
 - [ ] Test login, messaging, streaming, and history
 
 

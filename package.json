@@ -1,8 +1,8 @@
 {
-  "name": "open-claude",
-  "productName": "Open Claude",
+  "name": "open-gemini",
+  "productName": "Open Gemini",
   "version": "1.0.0",
-  "description": "Open Claude - A custom Claude client",
+  "description": "Open Gemini - A native macOS client for Google Gemini",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc && pnpm run build:renderer",
@@ -13,8 +13,8 @@
     "dist": "pnpm run build && electron-builder"
   },
   "build": {
-    "appId": "com.openclaude.app",
-    "productName": "Open Claude",
+    "appId": "com.opengemini.app",
+    "productName": "Open Gemini",
     "directories": {
       "output": "release"
     },
@@ -35,7 +35,7 @@
       ]
     },
     "dmg": {
-      "title": "Open Claude",
+      "title": "Open Gemini",
       "icon": "build/icon.icns"
     },
     "win": {
@@ -43,7 +43,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },

@@ -43,7 +43,7 @@
     .logo {
       width: 72px;
       height: 72px;
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 50%, #CC785C 100%);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 50%, #4285F4 100%);
       border-radius: 18px;
       margin: 0 auto 20px;
       display: flex;
@@ -51,7 +51,7 @@
       justify-content: center;
       font-size: 32px;
       color: white;
-      box-shadow: 0 4px 16px rgba(204, 120, 92, 0.35);
+      box-shadow: 0 4px 16px rgba(66, 133, 244, 0.35);
     }
 
     .login-container h1 {
@@ -68,7 +68,7 @@
     }
 
     .login-btn {
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 100%);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 100%);
       color: white;
       border: none;
       padding: 12px 24px;
@@ -78,12 +78,12 @@
       cursor: pointer;
       width: 100%;
       transition: all 0.2s;
-      box-shadow: 0 2px 8px rgba(204, 120, 92, 0.3);
+      box-shadow: 0 2px 8px rgba(66, 133, 244, 0.3);
     }
 
     .login-btn:hover {
       transform: translateY(-1px);
-      box-shadow: 0 4px 16px rgba(204, 120, 92, 0.4);
+      box-shadow: 0 4px 16px rgba(66, 133, 244, 0.4);
     }
     .login-btn:active { transform: scale(0.98); }
 
@@ -147,7 +147,7 @@
       max-height: 200px;
       line-height: 1.5;
       padding: 8px 0;
-      caret-color: #CC785C;
+      caret-color: #4285F4;
     }
 
     .home-input::placeholder {
@@ -155,7 +155,7 @@
     }
 
     .home-input:focus {
-      border-bottom-color: #CC785C;
+      border-bottom-color: #4285F4;
     }
 
     .home-input-footer {
@@ -192,7 +192,7 @@
     }
 
     .model-option.active {
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 100%);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 100%);
       border-color: transparent;
       color: white;
     }
@@ -499,7 +499,7 @@
     .new-chat-btn {
       width: 24px;
       height: 24px;
-      background: #CC785C;
+      background: #4285F4;
       border: none;
       border-radius: 50%;
       display: flex;
@@ -510,13 +510,13 @@
       font-weight: 300;
       color: white;
       transition: all 0.15s;
-      box-shadow: 0 2px 6px rgba(204, 120, 92, 0.3);
+      box-shadow: 0 2px 6px rgba(66, 133, 244, 0.3);
     }
 
     .new-chat-btn:hover {
-      background: #B86A50;
+      background: #3367D6;
       transform: scale(1.05);
-      box-shadow: 0 3px 8px rgba(204, 120, 92, 0.4);
+      box-shadow: 0 3px 8px rgba(66, 133, 244, 0.4);
     }
 
     .sidebar-content {
@@ -541,7 +541,7 @@
     }
 
     .conv-item.active {
-      background: rgba(204, 120, 92, 0.15);
+      background: rgba(66, 133, 244, 0.15);
     }
 
     .conv-item-title {
@@ -583,7 +583,7 @@
     }
 
     .conv-star {
-      color: #CC785C;
+      color: #4285F4;
       font-size: 10px;
       margin-right: 4px;
     }
@@ -668,7 +668,7 @@
     .conv-rename-input {
       width: 100%;
       background: rgba(255, 255, 255, 0.9);
-      border: 1px solid rgba(204, 120, 92, 0.5);
+      border: 1px solid rgba(66, 133, 244, 0.5);
       border-radius: 4px;
       padding: 4px 8px;
       font-size: 13px;
@@ -678,7 +678,7 @@
     }
 
     .conv-rename-input:focus {
-      border-color: #CC785C;
+      border-color: #4285F4;
     }
 
     /* Messages */
@@ -710,7 +710,7 @@
     }
 
     .message.user .message-content {
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 100%);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 100%);
       color: white;
       border-bottom-right-radius: 6px;
     }
@@ -770,7 +770,7 @@
     }
     .message-edit-textarea {
       background: rgba(255, 255, 255, 0.9);
-      border: 1px solid rgba(204, 120, 92, 0.5);
+      border: 1px solid rgba(66, 133, 244, 0.5);
       border-radius: 14px;
       padding: 10px 14px;
       font-size: 14px;
@@ -783,8 +783,8 @@
     }
     .message-edit-textarea:focus {
       outline: none;
-      border-color: #CC785C;
-      box-shadow: 0 0 0 3px rgba(204, 120, 92, 0.15);
+      border-color: #4285F4;
+      box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.15);
     }
     .message-edit-actions {
       display: flex;
@@ -814,8 +814,8 @@
       color: #666;
     }
     .message-edit-submit {
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 100%);
-      box-shadow: 0 2px 6px rgba(204, 120, 92, 0.3);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 100%);
+      box-shadow: 0 2px 6px rgba(66, 133, 244, 0.3);
     }
     .message-edit-submit svg {
       width: 14px;
@@ -838,7 +838,7 @@
       background: rgba(0, 0, 0, 0.08);
       padding: 2px 6px;
       border-radius: 4px;
-      color: #9a5d3a;
+      color: #5E35B1;
     }
     .message.user .message-content code { background: rgba(255, 255, 255, 0.2); color: #fff; }
     .message-content pre {
@@ -853,13 +853,13 @@
     .message-content ul, .message-content ol { margin: 6px 0; padding-left: 20px; }
     .message-content li { margin: 2px 0; }
     .message-content blockquote {
-      border-left: 3px solid #CC785C;
+      border-left: 3px solid #4285F4;
       margin: 8px 0;
       padding: 6px 12px;
-      background: rgba(204, 120, 92, 0.1);
+      background: rgba(66, 133, 244, 0.1);
       border-radius: 0 8px 8px 0;
     }
-    .message-content a { color: #9a5d3a; text-decoration: none; }
+    .message-content a { color: #5E35B1; text-decoration: none; }
     .message-content a:hover { text-decoration: underline; }
     .message-content hr {
       border: none;
@@ -869,7 +869,7 @@
 
     /* Citation styling */
     .citation-link {
-      color: #CC785C;
+      color: #4285F4;
       text-decoration: underline;
       text-decoration-style: dotted;
       text-underline-offset: 2px;
@@ -879,7 +879,7 @@
     }
     .citation-num {
       font-size: 10px;
-      color: #CC785C;
+      color: #4285F4;
       font-weight: 600;
       vertical-align: super;
       margin-left: 1px;
@@ -910,9 +910,9 @@
     }
 
     .input-wrapper:focus-within {
-      border-color: rgba(204, 120, 92, 0.5);
+      border-color: rgba(66, 133, 244, 0.5);
       background: rgba(255, 255, 255, 0.85);
-      box-shadow: 0 0 0 3px rgba(204, 120, 92, 0.15);
+      box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.15);
     }
 
     .input-area textarea {
@@ -933,7 +933,7 @@
     .input-area textarea:focus { outline: none; }
 
     .send-btn {
-      background: linear-gradient(145deg, #CC785C 0%, #D4846A 100%);
+      background: linear-gradient(145deg, #4285F4 0%, #7B1FA2 100%);
       color: white;
       border: none;
       width: 32px;
@@ -946,7 +946,7 @@
       justify-content: center;
       transition: all 0.15s;
       flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(204, 120, 92, 0.3);
+      box-shadow: 0 2px 6px rgba(66, 133, 244, 0.3);
     }
 
     .send-btn:hover:not(:disabled) { transform: scale(1.05); }
@@ -990,8 +990,8 @@
 
     /* Thinking block */
     .thinking-block {
-      background: rgba(204, 120, 92, 0.08);
-      border: 1px solid rgba(204, 120, 92, 0.2);
+      background: rgba(66, 133, 244, 0.08);
+      border: 1px solid rgba(66, 133, 244, 0.2);
       border-radius: 10px;
       margin-bottom: 10px;
       overflow: hidden;
@@ -1010,7 +1010,7 @@
     }
 
     .thinking-header:hover {
-      background: rgba(204, 120, 92, 0.05);
+      background: rgba(66, 133, 244, 0.05);
     }
 
     .thinking-icon {
@@ -1029,8 +1029,8 @@
     .thinking-spinner {
       width: 12px;
       height: 12px;
-      border: 2px solid rgba(204, 120, 92, 0.3);
-      border-top-color: #CC785C;
+      border: 2px solid rgba(66, 133, 244, 0.3);
+      border-top-color: #4285F4;
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
     }
@@ -1110,7 +1110,7 @@
     }
 
     .step-item.thinking .step-dot {
-      background: #CC785C;
+      background: #4285F4;
     }
 
     .step-item.tool .step-dot {
@@ -1489,7 +1489,7 @@
         border-bottom-color: rgba(255, 255, 255, 0.2);
       }
       .home-input:focus {
-        border-bottom-color: #E8C4A0;
+        border-bottom-color: #82B1FF;
       }
       .home-input::placeholder {
         color: rgba(255, 255, 255, 0.35);
@@ -1545,7 +1545,7 @@
         background: rgba(255, 255, 255, 0.35);
       }
       .conv-item:hover { background: rgba(255, 255, 255, 0.08); }
-      .conv-item.active { background: rgba(204, 120, 92, 0.25); }
+      .conv-item.active { background: rgba(66, 133, 244, 0.25); }
       .conv-item-title { color: rgba(255, 255, 255, 0.85); }
       .conv-item-date { color: rgba(255, 255, 255, 0.4); }
       .conv-loading { color: rgba(255, 255, 255, 0.4); }
@@ -1574,7 +1574,7 @@
       }
       .conv-rename-input {
         background: rgba(0, 0, 0, 0.3);
-        border-color: rgba(204, 120, 92, 0.5);
+        border-color: rgba(66, 133, 244, 0.5);
         color: rgba(255, 255, 255, 0.9);
       }
 
@@ -1585,10 +1585,10 @@
         border-color: rgba(255, 255, 255, 0.12);
         color: #fff;
       }
-      .message-content code { background: rgba(0, 0, 0, 0.3); color: #E8C4A0; }
+      .message-content code { background: rgba(0, 0, 0, 0.3); color: #82B1FF; }
       .message-content pre { background: rgba(0, 0, 0, 0.4); border-color: rgba(255, 255, 255, 0.1); }
       .message-content pre code { color: rgba(255, 255, 255, 0.9); }
-      .message-content a { color: #E8C4A0; }
+      .message-content a { color: #82B1FF; }
       .message-content hr { border-top-color: rgba(255, 255, 255, 0.15); }
 
       .input-area {
@@ -1614,11 +1614,11 @@
       .loading-dots span { background: rgba(255, 255, 255, 0.4); }
 
       .thinking-block {
-        background: rgba(204, 120, 92, 0.12);
-        border-color: rgba(204, 120, 92, 0.25);
+        background: rgba(66, 133, 244, 0.12);
+        border-color: rgba(66, 133, 244, 0.25);
       }
       .thinking-header { color: rgba(255, 255, 255, 0.5); }
-      .thinking-header:hover { background: rgba(204, 120, 92, 0.1); }
+      .thinking-header:hover { background: rgba(66, 133, 244, 0.1); }
       .thinking-text { color: rgba(255, 255, 255, 0.5); }
 
       .steps-timeline {
@@ -1681,6 +1681,6 @@
         color: rgba(255, 255, 255, 0.6);
       }
       .tool-output.error { background: rgba(255, 69, 58, 0.15); }
-      .citation-link { color: #E8C4A0; }
-      .citation-num { color: #E8C4A0; }
+      .citation-link { color: #82B1FF; }
+      .citation-num { color: #82B1FF; }
     }

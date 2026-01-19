@@ -115,20 +115,20 @@ body {
 
 .keybind-input:focus {
   outline: none;
-  background: rgba(204, 120, 92, 0.08);
-  border-color: #CC785C;
-  box-shadow: 0 0 0 3px rgba(204, 120, 92, 0.15);
+  background: rgba(66, 133, 244, 0.08);
+  border-color: #4285F4;
+  box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.15);
 }
 
 .keybind-input.recording {
-  background: rgba(204, 120, 92, 0.1);
-  border-color: #CC785C;
+  background: rgba(66, 133, 244, 0.1);
+  border-color: #4285F4;
   animation: pulse 1.5s infinite;
 }
 
 @keyframes pulse {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(204, 120, 92, 0.15); }
-  50% { box-shadow: 0 0 0 5px rgba(204, 120, 92, 0.1); }
+  0%, 100% { box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.15); }
+  50% { box-shadow: 0 0 0 5px rgba(66, 133, 244, 0.1); }
 }
 
 .keybind-display {
@@ -145,11 +145,11 @@ body {
 }
 
 .keybind-input.recording .keybind-hint {
-  color: #CC785C;
+  color: #4285F4;
 }
 
 .keybind-input.recording .keybind-display {
-  color: #CC785C;
+  color: #4285F4;
 }
 
 /* Toggle switch */
@@ -192,7 +192,7 @@ body {
 }
 
 .toggle input:checked + .toggle-slider {
-  background: #CC785C;
+  background: #4285F4;
 }
 
 .toggle input:checked + .toggle-slider:before {
@@ -200,7 +200,7 @@ body {
 }
 
 .toggle input:focus + .toggle-slider {
-  box-shadow: 0 0 0 3px rgba(204, 120, 92, 0.15);
+  box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.15);
 }
 
 /* About section */
@@ -273,7 +273,7 @@ body {
   }
 
   .keybind-input:focus {
-    background: rgba(204, 120, 92, 0.15);
+    background: rgba(66, 133, 244, 0.15);
   }
 
   .keybind-display {

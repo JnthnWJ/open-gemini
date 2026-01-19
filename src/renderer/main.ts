@@ -104,7 +104,7 @@ interface AttachmentPayload {
   extracted_content?: string;
 }
 
-interface UploadedAttachmentPayload extends AttachmentPayload {}
+interface UploadedAttachmentPayload extends AttachmentPayload { }
 
 interface UploadedAttachment extends AttachmentPayload {
   id: string;
@@ -191,7 +191,7 @@ let isLoading = false;
 let currentStreamingElement: HTMLElement | null = null;
 let streamingMessageUuid: string | null = null;
 let conversations: Conversation[] = [];
-let selectedModel = 'claude-opus-4-5-20251101';
+let selectedModel = '56fdd199312815e2';
 let openDropdownId: string | null = null;
 let pendingAttachments: UploadedAttachment[] = [];
 let uploadingAttachments = false;
@@ -200,9 +200,9 @@ let currentConversationTitle = '';
 let currentConversationMessages: Array<{ role: string; content: string; timestamp?: string }> = [];
 
 const modelDisplayNames: Record<string, string> = {
-  'claude-opus-4-5-20251101': 'Opus 4.5',
-  'claude-sonnet-4-5-20250929': 'Sonnet 4.5',
-  'claude-haiku-4-5-20251001': 'Haiku 4.5'
+  '56fdd199312815e2': 'Fast',
+  'e051ce1aa80aa576': 'Thinking',
+  'e6fa609c3fa255c0': 'Pro'
 };
 
 const streamingBlocks = {
@@ -406,7 +406,7 @@ function showChat() {
   if (home) home.classList.remove('active');
   if (chat) chat.classList.add('active');
   if (sidebarTab) sidebarTab.classList.remove('hidden');
-  if (modelBadge) modelBadge.textContent = modelDisplayNames[selectedModel] || 'Opus 4.5';
+  if (modelBadge) modelBadge.textContent = modelDisplayNames[selectedModel] || 'Fast';
 }
 
 // Sidebar functions
@@ -855,7 +855,7 @@ function buildToolResultContent(toolName: string, result: any, isError: boolean)
       try {
         const domain = new URL(url).hostname;
         icon = `https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(domain)}`;
-      } catch {}
+      } catch { }
     }
     if (!icon) icon = FALLBACK_FAVICON;
     return `
@@ -958,7 +958,7 @@ function buildToolResultContent(toolName: string, result: any, isError: boolean)
       try {
         const domain = new URL(url).hostname;
         icon = `https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(domain)}`;
-      } catch {}
+      } catch { }
     }
     if (!icon) icon = FALLBACK_FAVICON;
     return `
@@ -1453,7 +1453,7 @@ async function sendFromHome() {
     if (chatContainer) chatContainer.classList.add('active');
 
     const modelBadge = document.querySelector('.model-badge');
-    if (modelBadge) modelBadge.textContent = modelDisplayNames[selectedModel] || 'Opus 4.5';
+    if (modelBadge) modelBadge.textContent = modelDisplayNames[selectedModel] || 'Fast';
 
     const sidebarTab = $('sidebar-tab');
     if (sidebarTab) sidebarTab.classList.remove('hidden');
