@@ -60,10 +60,13 @@ POST /_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate
 Content-Type: application/x-www-form-urlencoded;charset=UTF-8
 Origin: https://gemini.google.com
 X-Same-Domain: 1
-x-goog-ext-525001261-jspb: [1,null,null,null,"<session_hash>",null,null,0,[4],null,null,2]
-x-goog-ext-525005358-jspb: ["<uuid>",1]
+x-goog-ext-525001261-jspb: [1,null,null,null,"<model_id>",null,null,0,[4],null,null,2]
+x-goog-ext-525005358-jspb: ["<client_uuid>",1]
 x-goog-ext-73010989-jspb: [0]
 ```
+
+> [!IMPORTANT]
+> The `x-goog-ext-*` headers are **required for personal context/memory** to work. Without these headers, Gemini treats the request as anonymous and won't include information it knows about the user.
 
 **Request Body:**
 - URL-encoded form data with `f.req` containing nested JSON arrays
