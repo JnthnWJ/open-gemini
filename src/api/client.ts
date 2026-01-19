@@ -509,9 +509,13 @@ export async function streamCompletion(
           console.log('[StreamCompletion] Parsed chunk:', JSON.stringify(parsed).substring(0, 200));
           if (parsed.conversationId) newConversationId = parsed.conversationId;
           if (parsed.responseId) newResponseId = parsed.responseId;
-          if (parsed.text) fullText = parsed.text;
+          // Only update text if it's longer (to avoid titles/hashes overwriting response)
+          if (parsed.text && parsed.text.length > fullText.length) {
+            fullText = parsed.text;
+          }
 
-          onData(parsed);
+          // Send chunk with the best text we have so far
+          onData({ ...parsed, text: parsed.text && parsed.text.length > 20 ? parsed.text : undefined });
         }
       });
 

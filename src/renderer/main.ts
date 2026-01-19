@@ -1663,10 +1663,18 @@ async function init() {
 
   window.claude.onMessageComplete(d => {
     if (currentStreamingElement && d.conversationId === conversationId) {
-      const finalHtml = buildInterleavedContent(d.steps);
+      // Build final content - use steps if available, otherwise use fullText directly
+      let finalHtml = '';
+      if (d.steps && d.steps.length > 0) {
+        finalHtml = buildInterleavedContent(d.steps);
+      } else if (d.fullText) {
+        // Gemini doesn't use steps, so render the fullText as markdown
+        finalHtml = parseMarkdown(d.fullText);
+      }
+
       const content = currentStreamingElement.querySelector('.message-content');
       if (content) {
-        content.innerHTML = finalHtml;
+        content.innerHTML = finalHtml || '<span style="opacity:0.5;font-style:italic">No response</span>';
         // Add click listeners to step items
         content.querySelectorAll('.step-item').forEach(el => {
           el.addEventListener('click', () => el.classList.toggle('expanded'));
