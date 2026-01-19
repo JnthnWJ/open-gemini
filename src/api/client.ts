@@ -3,7 +3,10 @@ import Store from 'electron-store';
 import crypto from 'crypto';
 import type { StoreSchema, ApiResponse, AttachmentPayload, UploadFilePayload } from '../types';
 
-const BASE_URL = 'https://claude.ai';
+const BASE_URL = 'https://gemini.google.com';
+
+// Required Google session cookies for authentication
+const REQUIRED_COOKIES = ['__Secure-1PSID', '__Secure-3PSID', 'SAPISID'];
 
 // Store instance
 const store = new Store<StoreSchema>() as Store<StoreSchema> & {
@@ -12,23 +15,86 @@ const store = new Store<StoreSchema>() as Store<StoreSchema> & {
   clear(): void;
 };
 
-// Generate stable device/anonymous IDs
-export function getDeviceId(): string {
-  let deviceId = store.get('deviceId');
-  if (!deviceId) {
-    deviceId = crypto.randomUUID();
-    store.set('deviceId', deviceId);
-  }
-  return deviceId;
+// Check if we have valid Google session cookies
+export async function isAuthenticated(): Promise<boolean> {
+  const cookies = await session.defaultSession.cookies.get({ domain: '.google.com' });
+  const hasRequiredCookies = REQUIRED_COOKIES.every(name =>
+    cookies.some(c => c.name === name && c.value)
+  );
+
+  // Also check if we have extracted tokens
+  const csrfToken = store.get('csrfToken');
+  const buildVersion = store.get('buildVersion');
+
+  return hasRequiredCookies && !!csrfToken && !!buildVersion;
 }
 
-export function getAnonymousId(): string {
-  let anonId = store.get('anonymousId');
-  if (!anonId) {
-    anonId = `claudeai.v1.${crypto.randomUUID()}`;
-    store.set('anonymousId', anonId);
-  }
-  return anonId;
+// Get stored session tokens for API requests
+export function getSessionTokens(): { csrfToken: string; buildVersion: string; frontendSessionId: string } | null {
+  const csrfToken = store.get('csrfToken');
+  const buildVersion = store.get('buildVersion');
+  const frontendSessionId = store.get('frontendSessionId');
+
+  if (!csrfToken || !buildVersion) return null;
+  return { csrfToken, buildVersion, frontendSessionId: frontendSessionId || '-1' };
+}
+
+// Extract tokens from Gemini page (called after login)
+export async function extractGeminiTokens(webContents: Electron.WebContents): Promise<{
+  csrfToken: string;
+  buildVersion: string;
+}> {
+  const result = await webContents.executeJavaScript(`
+    (function() {
+      let csrfToken = null;
+      let buildVersion = null;
+      
+      const scripts = document.querySelectorAll('script');
+      for (let script of scripts) {
+        const text = script.textContent || '';
+        
+        // Extract SNlM0e CSRF token
+        const csrfMatch = text.match(/"SNlM0e":"([^"]+)"/);
+        if (csrfMatch) csrfToken = csrfMatch[1];
+        
+        // Extract build version
+        const blMatch = text.match(/boq_assistant-bard-web-server_[\\d._a-z]+/i);
+        if (blMatch) buildVersion = blMatch[0];
+      }
+      
+      return { csrfToken, buildVersion };
+    })()
+  `);
+
+  if (!result.csrfToken) throw new Error('Failed to extract CSRF token');
+  if (!result.buildVersion) throw new Error('Failed to extract build version');
+
+  // Store tokens
+  store.set('csrfToken', result.csrfToken);
+  store.set('buildVersion', result.buildVersion);
+  store.set('frontendSessionId', String(-Math.floor(Math.random() * 1e9)));
+
+  console.log('[Auth] Stored tokens - CSRF:', result.csrfToken.substring(0, 20) + '...', 'Build:', result.buildVersion);
+
+  return result;
+}
+
+// Check if we have Google session cookies (without requiring tokens)
+export async function hasGoogleSession(): Promise<boolean> {
+  const cookies = await session.defaultSession.cookies.get({ domain: '.google.com' });
+  return REQUIRED_COOKIES.every(name =>
+    cookies.some(c => c.name === name && c.value)
+  );
+}
+
+// Legacy device/anonymous ID functions - kept for Claude API compatibility
+// These will be removed when the API endpoints are converted to Gemini
+function getDeviceId(): string {
+  return 'legacy-device-id';
+}
+
+function getAnonymousId(): string {
+  return 'legacy-anonymous-id';
 }
 
 // Convert various binary inputs to a Node.js Buffer
@@ -139,29 +205,20 @@ export async function prepareAttachmentPayload(file: UploadFilePayload): Promise
   });
 }
 
-// Check if we have valid session cookies
-export async function isAuthenticated(): Promise<boolean> {
-  const cookies = await session.defaultSession.cookies.get({ domain: '.claude.ai' });
-  const sessionKey = cookies.find(c => c.name === 'sessionKey')?.value;
-  const orgId = cookies.find(c => c.name === 'lastActiveOrg')?.value;
-  return !!(sessionKey && orgId);
-}
-
-// Get org ID from cookies
+// Legacy getOrgId - no longer used in Gemini but kept for API compatibility
+// Returns empty string since Gemini doesn't use org IDs
 export async function getOrgId(): Promise<string | null> {
-  const cookies = await session.defaultSession.cookies.get({ domain: '.claude.ai' });
-  return cookies.find(c => c.name === 'lastActiveOrg')?.value || null;
+  // Gemini doesn't use org IDs - this is a placeholder for API compatibility
+  const tokens = getSessionTokens();
+  return tokens ? 'gemini' : null;
 }
 
-// Set common headers on a request
+// Set common headers for Gemini requests
 function setCommonHeaders(request: Electron.ClientRequest): void {
-  request.setHeader('accept', 'application/json, text/event-stream');
-  request.setHeader('content-type', 'application/json');
-  request.setHeader('origin', BASE_URL);
-  request.setHeader('anthropic-client-platform', 'web_claude_ai');
-  request.setHeader('anthropic-device-id', getDeviceId());
-  request.setHeader('anthropic-anonymous-id', getAnonymousId());
-  request.setHeader('user-agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+  request.setHeader('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
+  request.setHeader('Origin', BASE_URL);
+  request.setHeader('X-Same-Domain', '1');
+  request.setHeader('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
 }
 
 // Make authenticated request using Electron net (includes session cookies)

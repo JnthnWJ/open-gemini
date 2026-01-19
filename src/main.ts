@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, session, globalShortcut, screen, dialog } 
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { isAuthenticated, getOrgId, makeRequest, streamCompletion, stopResponse, generateTitle, store, BASE_URL, prepareAttachmentPayload } from './api/client';
+import { isAuthenticated, getOrgId, makeRequest, streamCompletion, stopResponse, generateTitle, store, BASE_URL, prepareAttachmentPayload, extractGeminiTokens, hasGoogleSession } from './api/client';
 import { createStreamState, processSSEChunk, type StreamCallbacks } from './streaming/parser';
 import type { SettingsSchema, AttachmentPayload, UploadFilePayload } from './types';
 
@@ -339,34 +339,43 @@ ipcMain.handle('get-auth-status', async () => {
 
 ipcMain.handle('login', async () => {
   const authWindow = new BrowserWindow({
-    width: 500,
+    width: 600,
     height: 700,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
     },
-    title: 'Sign in to Claude',
+    title: 'Sign in to Google',
   });
 
-  authWindow.loadURL(`${BASE_URL}/login`);
+  authWindow.loadURL('https://gemini.google.com/');
 
-  const checkCookies = async (): Promise<{ success: boolean; error?: string } | null> => {
-    const cookies = await session.defaultSession.cookies.get({ domain: '.claude.ai' });
-    const sessionKey = cookies.find(c => c.name === 'sessionKey')?.value;
-    const orgId = cookies.find(c => c.name === 'lastActiveOrg')?.value;
+  const checkLoginAndExtractTokens = async (): Promise<{ success: boolean; error?: string } | null> => {
+    // Check if we have Google session cookies
+    const hasSession = await hasGoogleSession();
+    if (!hasSession) return null;
 
-    if (sessionKey && orgId) {
-      console.log('[Auth] Got cookies from webview!');
-      authWindow.close();
-      store.set('orgId', orgId);
-      return { success: true };
+    // Check if we're on the main Gemini page (not login redirect)
+    const currentUrl = authWindow.webContents.getURL();
+    if (!currentUrl.includes('gemini.google.com') || currentUrl.includes('accounts.google.com')) {
+      return null;
     }
-    return null;
+
+    try {
+      // Extract tokens from the page
+      await extractGeminiTokens(authWindow.webContents);
+      console.log('[Auth] Successfully extracted Gemini tokens');
+      authWindow.close();
+      return { success: true };
+    } catch (err) {
+      console.error('[Auth] Token extraction failed:', err);
+      return null; // Keep waiting
+    }
   };
 
   return new Promise((resolve) => {
     authWindow.webContents.on('did-finish-load', async () => {
-      const result = await checkCookies();
+      const result = await checkLoginAndExtractTokens();
       if (result) resolve(result);
     });
 
@@ -375,7 +384,7 @@ ipcMain.handle('login', async () => {
         clearInterval(interval);
         return;
       }
-      const result = await checkCookies();
+      const result = await checkLoginAndExtractTokens();
       if (result) {
         clearInterval(interval);
         resolve(result);
@@ -391,6 +400,7 @@ ipcMain.handle('login', async () => {
 
 ipcMain.handle('logout', async () => {
   store.clear();
+  // Clear Google cookies
   await session.defaultSession.clearStorageData({ storages: ['cookies'] });
   return { success: true };
 });

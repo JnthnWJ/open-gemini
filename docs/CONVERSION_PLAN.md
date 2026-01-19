@@ -5,7 +5,7 @@
 - [x] Create reverse-engineering guide
 - [x] Collect network data from Gemini web app
 - [x] Document API endpoints, headers, payload structures
-- [ ] Refactor authentication for Google login
+- [x] Refactor authentication for Google login
 - [ ] Update `src/api/client.ts` with Gemini endpoints
 - [ ] Update `src/streaming/parser.ts` for Gemini SSE format
 - [ ] Update `src/main.ts` IPC handlers

@@ -7,9 +7,10 @@ export interface SettingsSchema {
 
 // Store schema for electron-store
 export interface StoreSchema {
-  orgId?: string;
-  deviceId?: string;
-  anonymousId?: string;
+  // Gemini session tokens
+  csrfToken?: string;           // SNlM0e token for at= parameter
+  buildVersion?: string;        // bl= parameter (e.g., boq_assistant-bard-web-server_20260114.01_p1)
+  frontendSessionId?: string;   // f.sid parameter (negative integer)
   settings: SettingsSchema;
 }
 
